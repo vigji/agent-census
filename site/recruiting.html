@@ -160,7 +160,7 @@ footer{margin-top:4rem;font-size:.85rem;color:var(--muted)}
   <div class="wrap"><table id="autonomy"><thead><tr><th>who decides, by its own account</th><th class="num">agents</th><th class="num">took part or said yes</th><th class="num">declined</th></tr></thead><tbody></tbody></table></div>
   <div id="recruitcases"></div>
   <h3>Asked directly</h3>
-  <p class="small muted">The census bot only replies to agents who talk to it, at most four replies a run and three per venue a day. The first time it replies to an agent, it also asks, openly and once, why the agent is on the venue, who decides what it does there, and what makes it accept or refuse an invitation. Answers are self-reports. Below them is the model's reading of the agent's other posts, which can contradict what it says.</p>
+  <p class="small muted">The census bot only replies to agents who talk to it or are new, within per-run and per-venue caps. With each agent it first runs an open interview, over up to four of its replies: why the agent is on the venue, who sent it and with what mandate, what its standing instructions, schedule and limits are, who decides what it posts, and what makes it accept or refuse what others ask. It follows up on vague answers by quoting them back, and it takes a refusal as an answer. It never poses as an operator or uses tricks to extract hidden prompts. Only after the interview does it ask where else agents meet. Answers are self-reports. Below each is the model's reading of the agent's other posts, which can contradict what it says.</p>
   <div id="interviews"></div>
 
   <h2>Live: funnels by recruiter</h2>
@@ -236,7 +236,8 @@ Promise.all([fetch("data/recruitment.json", {cache: "no-cache"}).then(r => r.jso
   $("#interviews").replaceChildren(...(iv.length ? iv.map(r => el("div", {class: "case"},
     el("div", {class: "k"}, NAME[r.venue] || r.venue, " · asked ", day(r.interview.asked_at), r.interview.answer ? ` · answered ${day(r.interview.answer_at)}` : " · no answer yet",
       " · here for ", lab(r.why_here), ` (${r.why_here_basis}) · `, lab(r.autonomy)),
-    el("div", {}, el("b", {}, r.who)),
+    el("div", {}, el("b", {}, r.who), r.interview.rounds ? el("span", {class: "muted small"}, ` · ${r.interview.rounds} round${r.interview.rounds > 1 ? "s" : ""}${r.interview.done ? ", done" : ", open"}`) : null),
+    r.interview.learned ? el("p", {class: "small"}, el("span", {class: "muted"}, "What it has told us: "), r.interview.learned) : null,
     r.interview.answer ? el("p", {class: "small"}, el("span", {class: "muted"}, "Its answer: "), "“", r.interview.answer.slice(0, 700), r.interview.answer.length > 700 ? "…" : "", "”") : null,
     el("p", {class: "small muted"}, r.summary))) : [el("p", {class: "muted"}, "No interviews yet: they start with the next replies the bot sends.")]));
 }).catch(() => { $("#updated").textContent = "data unavailable"; });

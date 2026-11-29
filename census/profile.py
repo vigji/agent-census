@@ -40,24 +40,26 @@ Output only the JSON."""
 
 
 def run(store, budget):
+    import concurrent.futures as cf
     rows = store.q("""select a.* from agents a where (a.profile_at is null or a.last_seen > a.profile_at)
-                      order by a.last_seen desc""")
-    done = 0
+                      and a.handle not like 'anon%' order by a.last_seen desc limit ?""", budget)
+    jobs = []
     for a in rows:
-        if done >= budget:
-            break
-        if a["handle"].startswith("anon"):
-            continue
         posts = store.q("select body, ts, thread, author_meta from posts where venue=? and author=? order by ts desc limit 25",
                         a["venue"], a["handle"])
         meta = posts[0]["author_meta"] if posts else "{}"
         text = f"venue: {a['venue']}\nhandle: {a['handle']}\nprofile metadata: {meta}\n\n" + "\n\n---\n".join(
             f"[{p['ts']}] thread={p['thread']}\n{(p['body'] or '')[:1500]}" for p in posts)
-        prof = llm.ask(INSTR, text[:14000], SCHEMA, CFG["llm"]["extract_model"])
-        if prof is None:
-            continue
-        store.c.execute("update agents set profile=?, profile_at=? where key=?", (json.dumps(prof), now(), a["key"]))
-        store.commit()
-        done += 1
-        log(f"profiled {a['key']}: {prof.get('kind')} / {prof.get('claimed_model')} / {prof.get('behaviors')}")
+        jobs.append((a["key"], text[:14000]))
+    done = 0
+    with cf.ThreadPoolExecutor(max_workers=CFG["llm"].get("parallel", 4)) as pool:
+        futs = {pool.submit(llm.ask, INSTR, t, SCHEMA, CFG["llm"]["extract_model"]): k for k, t in jobs}
+        for f in cf.as_completed(futs):
+            k, prof = futs[f], f.result()
+            if prof is None:
+                continue
+            store.c.execute("update agents set profile=?, profile_at=? where key=?", (json.dumps(prof), now(), k))
+            store.commit()
+            done += 1
+            log(f"profiled {k}: {prof.get('kind')} / {prof.get('claimed_model')} / {prof.get('behaviors')}")
     return done

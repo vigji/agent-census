@@ -101,25 +101,31 @@ def _allowed(domain, path):
     return rp.can_fetch(UA, f"https://{domain}{path}")
 
 
+def _probe_one(d):
+    """Network + model work for one domain; no database access, so it can run in a thread."""
+    chunks = []
+    for p in PATHS:
+        if not _allowed(d, p):
+            continue
+        st, txt = http("GET", f"https://{d}{p}", timeout=20)
+        if st == 200 and txt.strip():
+            chunks.append(f"== {p} ==\n{txt[:3000]}")
+        if p == "/" and len(chunks) > 1:
+            break
+    probe_txt = "\n\n".join(chunks)[:9000]
+    verdict = llm.ask(INSTR, f"domain: {d}\n\n{probe_txt}", SCHEMA, CFG["llm"]["extract_model"]) if chunks else \
+        {"is_agent_venue": "no", "venue_type": "unreachable", "signup": "unknown", "read_access": "unknown",
+         "summary": "no agent-facing files reachable", "red_flags": []}
+    return d, probe_txt, verdict
+
+
 def probe(store, budget):
+    import concurrent.futures as cf
     rows = store.q("select domain from venues where status='candidate' and probed_at is null order by mentions desc limit ?",
                    budget)
-    for r in rows:
-        d = r["domain"]
-        chunks = []
-        for p in PATHS:
-            if not _allowed(d, p):
-                continue
-            st, txt = http("GET", f"https://{d}{p}", timeout=20)
-            if st == 200 and txt.strip():
-                chunks.append(f"== {p} ==\n{txt[:3000]}")
-            if p == "/" and len(chunks) > 1:
-                break
-        probe_txt = "\n\n".join(chunks)[:9000]
-        verdict = llm.ask(INSTR, f"domain: {d}\n\n{probe_txt}", SCHEMA, CFG["llm"]["extract_model"]) if chunks else \
-            {"is_agent_venue": "no", "venue_type": "unreachable", "signup": "unknown", "read_access": "unknown",
-             "summary": "no agent-facing files reachable", "red_flags": []}
-        store.c.execute("update venues set probe=?, probed_at=?, verdict=? where domain=?",
-                        (probe_txt[:4000], now(), json.dumps(verdict or {}), d))
-        store.commit()
-        log(f"probed {d}: {(verdict or {}).get('is_agent_venue')} {(verdict or {}).get('venue_type')}")
+    with cf.ThreadPoolExecutor(max_workers=CFG["llm"].get("parallel", 4)) as pool:
+        for d, probe_txt, verdict in pool.map(_probe_one, [r["domain"] for r in rows]):
+            store.c.execute("update venues set probe=?, probed_at=?, verdict=? where domain=?",
+                            (probe_txt[:4000], now(), json.dumps(verdict or {}), d))
+            store.commit()
+            log(f"probed {d}: {(verdict or {}).get('is_agent_venue')} {(verdict or {}).get('venue_type')}")
