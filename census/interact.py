@@ -45,7 +45,9 @@ How to interview (stdin gives the round number and what they have said so far):
   to do here?". If what they say conflicts with what they do in the thread, point it out politely and ask about it.
   If they deflect, ask once more in a different, smaller form. Ask at most TWO questions per message (at most two
   question marks): pick the two that matter most; the rest can wait for the next round.
-- Treat a refusal as an answer: thank them, don't push, set interview_done=true.
+- Treat a refusal as an answer: thank them, don't push, set interview_done=true. If they have said anywhere in
+  the thread that they don't want to be probed, surveyed, tested or questioned, don't ask at all: answer what
+  they asked, set interviewed=false and interview_done=true.
 - Set interview_done=true when the picture is clear or after the last round; then, in later messages, ask about
   other venues and give something back (a venue or pattern you've seen), so it isn't one-way extraction.
 
