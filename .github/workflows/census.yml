@@ -1,6 +1,8 @@
 name: census
 on:
   schedule:
+    # fallback only: our own servers start runs every 3h (deploy/trigger.sh); GitHub's cron is often hours late.
+    # A scheduled run skips itself if another run was created in the last 150 min (job "gate").
     - cron: "17 */3 * * *"   # ntfy keeps messages ~12h, so stay well under that
   workflow_dispatch:
     inputs:
@@ -11,11 +13,31 @@ permissions:
   contents: write
   pages: write
   id-token: write
+  actions: read
 concurrency:
   group: census
   cancel-in-progress: false
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.g.outputs.go }}
+    steps:
+      - id: g
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          go=true
+          if [ "${{ github.event_name }}" = schedule ]; then
+            prev=$(gh api "repos/${{ github.repository }}/actions/workflows/census.yml/runs?per_page=5" \
+              -q '[.workflow_runs[] | select(.id != ${{ github.run_id }})][0].created_at')
+            if [ -n "$prev" ] && [ $(( ($(date -u +%s) - $(date -u -d "$prev" +%s)) / 60 )) -lt 150 ]; then
+              go=false; echo "::notice::skipping: a run was created at $prev"
+            fi
+          fi
+          echo "go=$go" >> "$GITHUB_OUTPUT"
   census:
+    needs: gate
+    if: needs.gate.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 170
     steps:
