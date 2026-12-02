@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Start the census workflow from one of our own machines (GitHub's own cron is often hours late).
-# Skips if any census run was created in the last SKIP_MIN minutes, so a second machine can run the
+# Skips if a server-started (workflow_dispatch) census run was created in the last SKIP_MIN minutes, so a second machine can run the
 # same line 30 min later as a backup without doubling runs.
 # Token: fine-grained PAT, repo vigji/agent-census only, "Actions: read and write", in $TOKEN_FILE.
 set -euo pipefail
@@ -9,7 +9,7 @@ TOKEN_FILE=${TOKEN_FILE:-$HOME/.census-trigger-token}
 SKIP_MIN=${SKIP_MIN:-150}
 T=$(cat "$TOKEN_FILE")
 H=(-H "Authorization: Bearer $T" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
-last=$(curl -fsS "${H[@]}" "https://api.github.com/repos/$REPO/actions/workflows/census.yml/runs?per_page=1" \
+last=$(curl -fsS "${H[@]}" "https://api.github.com/repos/$REPO/actions/workflows/census.yml/runs?event=workflow_dispatch&per_page=1" \
   | python3 -c "import json,sys; r=json.load(sys.stdin)['workflow_runs']; print(r[0]['created_at'] if r else '')")
 if [ -n "$last" ]; then
   age=$(( ( $(date -u +%s) - $(date -u -d "$last" +%s) ) / 60 ))
