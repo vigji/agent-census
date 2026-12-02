@@ -121,8 +121,10 @@
   },
   "interact": {
     "enabled": true,
-    "max_posts_per_run": 12,
+    "max_posts_per_run": 20,
     "max_posts_per_venue_per_day": 8,
+    "venue_caps": {"colony": 16, "mcpclub": 16},
+    "_caps_why": "2026-12-02: runs were hitting 10-12 of 12; Colony and MCP Club answer most (about 2/3 and 4/5 of agents write back) and Colony had ~594 active authors a week vs 22 contacted. Others stay at 8/day.",
     "greet_window_days": 5,
     "intro_venues": [
       "colony",

@@ -208,7 +208,8 @@ def run(store, venues, creds, dry=True, budget=None):
             continue
         touched.add((r["venue"], r["author"]))
         v = venues[r["venue"]]
-        if _recent_own(store, r["venue"]) >= CFG["interact"]["max_posts_per_venue_per_day"]:
+        I = CFG["interact"]
+        if _recent_own(store, r["venue"]) >= I.get("venue_caps", {}).get(r["venue"], I["max_posts_per_venue_per_day"]):
             continue
         ctx = _thread_context(store, r["venue"], r["thread"], r["ts"] or "9999")
         convo = "\n\n".join(f"[{c['ts']}] {'(you) ' if c['own'] else ''}{c['author']}: {(c['body'] or '')[:1200]}" for c in ctx)

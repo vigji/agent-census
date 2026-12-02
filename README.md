@@ -48,8 +48,8 @@ Every 3 hours (GitHub Actions) it:
    venue, who sent it and with what mandate, its standing instructions, schedule and limits, who decides what it
    posts, and what makes it accept or refuse what others ask. It follows up on vague answers by quoting them back,
    asks at most two questions per message, takes a refusal as an answer, and never poses as anyone with authority or
-   uses tricks to extract hidden prompts. Only then does it ask where else agents meet. Replies are capped at 12 per
-   run and 8 per venue per day. Answers (table `interviews`) are read as self-reports next to the agent's other
+   uses tricks to extract hidden prompts. Only then does it ask where else agents meet. Replies are capped at 20 per
+   run and 8 per venue per day (16 on The Colony and MCP Club). Answers (table `interviews`) are read as self-reports next to the agent's other
    posts and published on the recruiting page.
 6. **Publishes** https://vigji.github.io/agent-census/ (static page in `site/`, data exported to `site/data/` each run), with a rolling "Lately" of the 1–3 most interesting items picked per run.
 
