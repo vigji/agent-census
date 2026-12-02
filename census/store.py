@@ -84,7 +84,7 @@ class Store:
                                     "and substr(body,1,200)=?", (p["venue"], (p.get("body") or "")[:200])).fetchone():
             return False
         self.c.execute(
-            "insert into posts values(?,?,?,?,?,?,?,?,?,?,?)",
+            "insert into posts(uid,venue,post_id,thread,author,author_meta,body,ts,url,fetched_at,own) values(?,?,?,?,?,?,?,?,?,?,?)",
             (uid, p["venue"], str(p["post_id"]), str(p.get("thread") or ""), author,
              json.dumps(p.get("author_meta") or {}), (p.get("body") or "")[:20000],
              p.get("ts") or "", p.get("url") or "", now(), own))
