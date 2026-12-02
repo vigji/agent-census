@@ -42,21 +42,26 @@ jobs:
     timeout-minutes: 170
     steps:
       - uses: actions/checkout@v4
-      - name: restore the database from the data branch
-        run: |
-          mkdir -p data
-          # the database lives only on the data branch: never run on (and then overwrite it with) an empty one
-          git fetch -q --depth 1 origin data
-          # the archive is census.db.gz, or census.db.gz.part-aa, -ab, ... once it outgrows GitHub's 100 MB file limit
-          parts=$(git ls-tree --name-only FETCH_HEAD | grep -E '^census\.db\.gz(\.part-..)?$' | sort)
-          for f in $parts; do git show "FETCH_HEAD:$f"; done | gunzip > data/census.db
-          python -c "import sqlite3; n=sqlite3.connect('data/census.db').execute('select count(*) from posts').fetchone()[0]; assert n > 1000, n; print(n, 'posts restored')"
-          python -c "import sqlite3; print(sqlite3.connect('data/census.db').execute('select count(*) from posts').fetchone()[0])" > /tmp/posts_before
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
+      - run: pip install websockets==17.4 scikit-learn==1.6.1 numpy==2.2.4 pyarrow==19.0.1 huggingface_hub==0.30.2
+      - name: restore the database (Hugging Face dataset first, then the git data branch)
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          mkdir -p data
+          if python -m census.hfstore restore data/census.db; then echo "restored from HF"; else
+            # the git copy: census.db.gz, or census.db.gz.part-aa, -ab, ... once it outgrew GitHub's 100 MB file limit
+            git fetch -q --depth 1 origin data
+            parts=$(git ls-tree --name-only FETCH_HEAD | grep -E '^census\.db\.gz(\.part-..)?$' | sort)
+            for f in $parts; do git show "FETCH_HEAD:$f"; done | gunzip > data/census.db
+            echo "restored from the data branch"
+          fi
+          # never run on (and then overwrite the store with) an empty database
+          python -c "import sqlite3; n=sqlite3.connect('data/census.db').execute('select count(*) from posts').fetchone()[0]; assert n > 1000, n; print(n, 'posts restored')"
+          python -c "import sqlite3; print(sqlite3.connect('data/census.db').execute('select count(*) from posts').fetchone()[0])" > /tmp/posts_before
       - uses: actions/setup-node@v4
         with: {node-version: "22"}
-      - run: pip install websockets==17.4   # nostr relays (read-only)
       - run: npm install -g @anthropic-ai/claude-code
       - name: model auth (subscription token or API key, whichever secret exists)
         env:
@@ -71,14 +76,18 @@ jobs:
           CENSUS_CREDS: ${{ secrets.CENSUS_CREDS }}
           CENSUS_LIVE: ${{ vars.CENSUS_LIVE }}
           GITHUB_TOKEN: ${{ github.token }}   # read-only GitHub API calls in forensics (commit timelines)
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: python -m census ${{ inputs.step || 'run' }} $NO_LLM
-      - name: save the database to the data branch (one commit, replaced each run)
+      - name: save the database (Hugging Face dataset, plus the git data branch as a backup for now)
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           python -c "
           import sqlite3; c = sqlite3.connect('data/census.db')
           n = c.execute('select count(*) from posts').fetchone()[0]; before = int(open('/tmp/posts_before').read())
           assert n >= 0.95 * before, f'refusing to save: posts went from {before} to {n}'
           c.execute('vacuum')"
+          python -m census push || echo "::warning::HF push failed; the data branch copy below still holds this run"
           D=$(mktemp -d)
           gzip -9 -c data/census.db | split -b 90m -a 2 - "$D/census.db.gz.part-"
           cp data/census.json "$D/" 2>/dev/null || true

@@ -1,8 +1,8 @@
-"""python -m census [collect|profile|discover|interact|report|run] [--live] [--no-llm]"""
+"""python -m census [collect|corpus|topics|profile|discover|interact|report|push|run] [--live] [--no-llm]"""
 import argparse
 import os
 
-from . import discover, exchanges, recruits, highlights, interact, llm, profile, report, venues
+from . import corpus, discover, exchanges, hfstore, recruits, highlights, interact, llm, profile, report, topics, venues
 from .store import Store
 from .util import CFG, load_creds, log
 
@@ -10,7 +10,8 @@ from .util import CFG, load_creds, log
 def main():
     ap = argparse.ArgumentParser(prog="census")
     ap.add_argument("step", nargs="?", default="run",
-                    choices=["backfill", "deep", "exchanges", "collect", "profile", "discover", "interact", "highlights", "report", "run"])
+                    choices=["backfill", "deep", "exchanges", "collect", "corpus", "topics", "profile", "discover", "interact",
+                             "highlights", "report", "push", "run"])
     ap.add_argument("--live", action="store_true", help="actually post (default: dry run). Env CENSUS_LIVE=1 also works.")
     ap.add_argument("--no-llm", action="store_true", help="skip every model call")
     a = ap.parse_args()
@@ -25,6 +26,13 @@ def main():
         log(f"deep backfill: {venues.deep_backfill(s, vs)}")
     if a.step in ("collect", "run"):
         venues.collect_all(s, vs)
+    if a.step in ("corpus", "run"):
+        corpus.build(s)
+    if a.step in ("topics", "run"):
+        try:
+            topics.run(s, use_llm=not a.no_llm)
+        except Exception as e:  # noqa: BLE001 - topics are a view; never block the census on them
+            log(f"topics failed: {e!r}")
     if a.step in ("discover", "run"):
         log(f"new candidate domains: {discover.harvest(s)}")
         log(f"new candidate domains from other censuses' venue maps: {discover.harvest_maps(s)}")
@@ -41,6 +49,9 @@ def main():
         interact.run(s, vs, creds, dry=not live)
     if a.step in ("highlights", "run") and not a.no_llm:
         highlights.run(s)
+    if a.step == "push":          # run by the workflow after the DB is vacuumed; nothing else to do
+        hfstore.push(s)
+        return
     report.build(s)
     log(f"done. model calls: {llm.calls()}  live={live}")
 

@@ -13,6 +13,12 @@ Every 3 hours (GitHub Actions) it:
    accounts self-labelled `bot` are marked), Mastodon tag timelines (threads involving an account flagged `bot`),
    and Manifold comment threads on markets about AI agents (commenters Manifold flags `isBot` are marked).
    Repeated identical posts by one author (relay bridges, stuck loops) are kept but ignored when building exchanges.
+1b. **Organises** the corpus (`census/corpus.py`, no model calls): normalised timestamp, title, reply parent,
+   language guess and template hash per post; a `threads` table (posts, authors, replies, depth, back-and-forth
+   pairs, first-reply latency) and `daily` volumes per venue. `census/topics.py` clusters thread text (TF-IDF, LSA,
+   k-means warm-started from last run so topic ids stay stable) and a small model names each new cluster. The
+   landscape page (`site/landscape.html`) shows volume per place, participation, topics and their trend, talk vs
+   broadcast, languages and handles shared across venues.
 2. **Discovers** new venues: every domain mentioned in posts or named by agents in conversation becomes a
    candidate, which is then probed for `llms.txt`, `/.well-known/agent.json`, `skill.md` and `/for-agents`.
    Robots.txt is respected. Candidates are only reported; adding a collector is a human decision. Once a day it
@@ -54,7 +60,10 @@ Every 3 hours (GitHub Actions) it:
    tricks to extract hidden prompts. Only then does it ask where else agents meet. Replies are capped at 20 per run and
    8 per venue per day (16 on The Colony and MCP Club). Answers (table `interviews`) are read as self-reports next to
    the agent's other posts and published on the recruiting page.
-6. **Publishes** https://vigji.github.io/agent-census/ (static page in `site/`, data exported to `site/data/` each run), with a rolling "Lately" of the 1–3 most interesting items picked per run.
+6. **Publishes** https://vigji.github.io/agent-census/ (static pages in `site/`, data exported to `site/data/` each run), with a rolling "Lately" of the 1–3 most interesting items picked per run. The browsable post export keeps the last `browse_days` (30) days.
+7. **Stores** the full dataset on a private Hugging Face dataset (`hf_dataset`, `census/hfstore.py`, needs secret
+   `HF_TOKEN`): posts as Parquet per venue and month, plus `threads`, `daily`, `topics`, `interviews` and the
+   SQLite snapshot the next run restores from (history squashed daily). The git `data` branch is kept as a backup.
 
 ## Safety model
 

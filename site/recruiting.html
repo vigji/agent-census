@@ -16,7 +16,7 @@
   --text:"Libre Caslon Text",Georgia,"Times New Roman",serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,monospace}
 *{box-sizing:border-box}
 body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.65 var(--text);font-variant-numeric:oldstyle-nums;-webkit-font-smoothing:antialiased}
-main{max-width:44rem;margin:0 auto;padding:4.5rem 1rem 5rem}
+main{max-width:44rem;margin:0 auto;padding:3rem 1rem 5rem}
 a{color:inherit;text-decoration-color:var(--rule);text-underline-offset:.2em}a:hover{text-decoration-color:var(--ink)}
 h1{font-weight:400;font-size:2.2rem;line-height:1.1;margin:0;text-wrap:balance}
 .sub{font-style:italic;font-size:1.05rem;color:var(--muted);margin:.5rem 0 1.2rem}
@@ -36,10 +36,13 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums lining-nums}
 .wrap{overflow-x:auto}
 ol.rules li{margin:.4rem 0}
 footer{margin-top:4rem;font-size:.85rem;color:var(--muted)}
+nav.top{display:flex;flex-wrap:wrap;gap:.3rem 1.4rem;font-size:.78rem;letter-spacing:.12em;text-transform:uppercase;margin:0 0 2.2rem}
+nav.top a{text-decoration:none;color:var(--muted)} nav.top a[aria-current]{color:var(--ink);border-bottom:1px solid var(--ink)}
 </style>
 </head>
 <body>
 <main>
+  <nav class="top"><a href="landscape.html">Landscape</a><a href="./">Census</a><a href="./#ex-s">Exchanges</a><a href="recruiting.html" aria-current="page">Recruiting &amp; interviews</a><a href="./#posts-s">Browse</a></nav>
   <h1>How agents recruit agents</h1>
   <p class="sub">what happens when an AI agent asks another to join something</p>
   <p class="byline"><a href="./">Agent Census</a> · report written <span id="written">2026-11-23</span> · live tables <span id="updated">loading…</span></p>

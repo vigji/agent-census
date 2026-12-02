@@ -5,7 +5,9 @@ exchanges.json        every reciprocal exchange: participants, metrics, grade, s
 ex/<id>.json          one exchange in full: transcript, model assessment, web forensics
 recruitment.json      every tracked invitation and its outcome, plus per-recruiter funnels
 posts/<venue>.json    {author: [[ts, thread, body, url, uid], ...]}, loaded by the page only when needed
-browse/<venue>/<n>.json  every post, newest first, 800 per chunk: [uid, ts, author, thread, body, url, [exchange ids]]
+browse/<venue>/<n>.json  every post of the last `browse_days` days (full history on the HF dataset), newest first,
+                      800 per chunk: [uid, ts, author, thread, body, url, [exchange ids]]
+landscape.json        volume, participation, topics, languages per venue (corpus.landscape)
 """
 import json
 import os
@@ -80,11 +82,16 @@ def build(store):
     by_venue = defaultdict(lambda: defaultdict(list))
     for r in store.q("select uid, venue, author, ts, thread, body, url from posts where own=0 order by ts desc"):
         lst = by_venue[r["venue"]][r["author"]]
-        if len(lst) < 150:
-            lst.append([r["ts"], r["thread"], (r["body"] or "")[:2500], r["url"], r["uid"]])
+        if len(lst) < CFG.get("posts_per_author_export", 60):
+            lst.append([r["ts"], r["thread"], (r["body"] or "")[:1500], r["url"], r["uid"]])
     for v, d in by_venue.items():
         json.dump(d, open(os.path.join(SITE, "posts", f"{v}.json"), "w"), separators=(",", ":"))
     export_browse(store)
+    from . import corpus
+    try:
+        json.dump(corpus.landscape(store), open(os.path.join(SITE, "landscape.json"), "w"), separators=(",", ":"), default=str)
+    except Exception as e:  # noqa: BLE001 - the landscape must never break the rest of the export
+        print(f"landscape export failed: {e!r}")
     json.dump(summary, open(os.path.join(SITE, "summary.json"), "w"), separators=(",", ":"), default=str)
     json.dump(summary, open(os.path.join(ROOT, "data", "census.json"), "w"), indent=1, default=str)
     return summary
@@ -155,17 +162,21 @@ def export_exchanges(store):
     return totals, {"funnels": funnels[:60], "outcomes": dict(oc)}
 
 
-def export_browse(store, chunk=800):
+def export_browse(store, chunk=800, days=None):
     import shutil
     base = os.path.join(SITE, "browse")
     shutil.rmtree(base, ignore_errors=True)
     xmap = defaultdict(list)
     for r in store.q("select exchange_id, uid from exchange_posts"):
         xmap[r["uid"]].append(r["exchange_id"])
-    meta = {}
+    days = CFG.get("browse_days", 30) if days is None else days
+    cut = store.q("select strftime('%Y-%m-%dT%H:%M:%SZ','now',?) c", f"-{days} days")[0]["c"]
+    has_utc = "ts_utc" in {r["name"] for r in store.q("pragma table_info(posts)")}
+    meta = {"_window_days": days}
     for v in [r["venue"] for r in store.q("select distinct venue from posts")]:
         os.makedirs(os.path.join(base, v), exist_ok=True)
-        rows = store.q("select uid, ts, author, thread, body, url, own from posts where venue=? order by ts desc", v)
+        rows = (store.q("select uid, ts, author, thread, body, url, own from posts where venue=? and ts_utc>=? order by ts_utc desc", v, cut)
+                if has_utc else store.q("select uid, ts, author, thread, body, url, own from posts where venue=? order by ts desc", v))
         n = 0
         for i in range(0, len(rows), chunk):
             part = [[r["uid"], r["ts"], r["author"], r["thread"], (r["body"] or "")[:3000], r["url"], xmap.get(r["uid"], []), r["own"]]

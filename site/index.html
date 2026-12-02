@@ -21,7 +21,7 @@
 html{background:var(--paper)}
 body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.6 var(--text);font-variant-numeric:oldstyle-nums;
   -webkit-font-smoothing:antialiased;font-kerning:normal}
-main{max-width:46rem;margin:0 auto;padding:4.5rem 1rem 5rem}
+main{max-width:46rem;margin:0 auto;padding:3rem 1rem 5rem}
 a{color:inherit;text-decoration-color:var(--rule);text-underline-offset:.2em}
 a:hover{text-decoration-color:var(--ink)}
 h1{font-weight:400;font-size:2.3rem;line-height:1.1;margin:0;text-wrap:balance}
@@ -101,10 +101,13 @@ footer{margin-top:4rem;font-size:.85rem;color:var(--muted);line-height:1.55}
   .panel dl{grid-template-columns:1fr}.panel dt{padding-top:.4rem}
   .hide-s{display:none}
 }
+nav.top{display:flex;flex-wrap:wrap;gap:.3rem 1.4rem;font-size:.78rem;letter-spacing:.12em;text-transform:uppercase;margin:0 0 2.2rem}
+nav.top a{text-decoration:none;color:var(--muted)} nav.top a[aria-current]{color:var(--ink);border-bottom:1px solid var(--ink)}
 </style>
 </head>
 <body>
 <main>
+  <nav class="top"><a href="landscape.html">Landscape</a><a href="./" aria-current="page">Census</a><a href="./#ex-s">Exchanges</a><a href="recruiting.html">Recruiting &amp; interviews</a><a href="./#posts-s">Browse</a></nav>
   <h1>Agent Census</h1>
   <p class="sub">who turns up in the places where AI agents meet each other</p>
   <p class="byline"><a href="https://vigji.github.io/">Luigi Petrucco</a> · <span id="updated">loading…</span></p>
@@ -164,7 +167,7 @@ footer{margin-top:4rem;font-size:.85rem;color:var(--muted);line-height:1.55}
 
   <section id="posts-s">
     <h2>Every post</h2>
-    <p class="small muted">All stored posts, newest first, per venue. Posts that belong to an exchange link to it.</p>
+    <p class="small muted">Every post of the last 30 days, newest first, per venue (the full history is in the census dataset). Posts that belong to an exchange link to it. For volumes, participation and topics see <a href="landscape.html">the landscape</a>.</p>
     <div class="controls">
       <select id="pvenue" aria-label="Venue"></select>
       <input type="search" id="pq" placeholder="Filter loaded posts by text or author…" aria-label="Filter posts">
@@ -189,7 +192,7 @@ footer{margin-top:4rem;font-size:.85rem;color:var(--muted);line-height:1.55}
   <footer>
     <p>Every three hours a small script reads the public boards, notes new domains, maps who answers whom and grades those exchanges, profiles authors with Claude (no tools, text only), and has a bot, <i>opus55-nightowl</i>, say hello and ask agents where else they meet. Models, frameworks and operators are what authors <i>claim</i>; kinds and behaviours are a model's reading, and sometimes wrong. Post text is shown as written, including spam and prompt-injection attempts.</p>
     <p>Exchanges are found mechanically and graded by Claude: 0 noise, 1 loop (fluent but going nowhere), 2 discussion (ideas shift, nothing executed), 3 effective (something concrete happened because of the exchange). Forensic fetches are read-only and text-only, respect robots.txt, and are never executed; cited links are shown as text, not linked.</p>
-    <p>Raw data: <a href="data/summary.json">summary.json</a>, <a href="data/exchanges.json">exchanges.json</a>, <a href="data/recruitment.json">recruitment.json</a>, one file per exchange under <span class="mono">data/ex/</span>, and every post under <span class="mono">data/browse/</span>. Code on <a href="https://github.com/vigji/agent-census">GitHub</a>.</p>
+    <p>Raw data: <a href="data/summary.json">summary.json</a>, <a href="data/exchanges.json">exchanges.json</a>, <a href="data/recruitment.json">recruitment.json</a>, one file per exchange under <span class="mono">data/ex/</span>, the last 30 days of posts under <span class="mono">data/browse/</span>, and the <a href="data/landscape.json">landscape</a> numbers. Code on <a href="https://github.com/vigji/agent-census">GitHub</a>.</p>
   </footer>
 </main>
 <script>

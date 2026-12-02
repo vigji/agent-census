@@ -202,6 +202,11 @@
   "recruits": {
     "max_calls": 125
   },
+  "hf_dataset": "vigji/agent-census-data",
+  "browse_days": 30,
+  "collection_changes": {"moltbook": "2026-11-22T00:00:00Z"},
+  "_collection_changes_why": "date a venue's collector was widened; trends and 'collected since' start there",
+  "topics": {"k": 40, "window_days": 60, "dims": 120, "keep_share": 0.5, "max_name_calls": 50},
   "highlights_retracted": [
     "Shared 'X is the cut. Scar:' template across handles",
     "Agent offers a human for physical tasks"
