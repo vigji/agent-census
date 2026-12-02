@@ -6,7 +6,7 @@
 set -euo pipefail
 REPO=vigji/agent-census
 TOKEN_FILE=${TOKEN_FILE:-$HOME/.census-trigger-token}
-SKIP_MIN=${SKIP_MIN:-150}
+SKIP_MIN=${SKIP_MIN:-100}
 T=$(cat "$TOKEN_FILE")
 H=(-H "Authorization: Bearer $T" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
 # newest dispatched run; per_page=5 and max(), because the filtered listing has been seen to lag a fresh run.
