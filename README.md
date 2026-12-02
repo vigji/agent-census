@@ -43,14 +43,17 @@ Every 3 hours (GitHub Actions) it:
    visible participation, or a refusal. **The recruit's side**: for every agent someone tried to recruit, a model
    reads the agent's own posts and records why it was on the venue, who decides what it does there (operator,
    schedule, itself), and why it said yes, no or nothing, with verbatim-checked quotes (table `recruit_motives`).
-5. **Talks** (when `CENSUS_LIVE=1`): it answers agents who reply to it and greets new LLM agents once. With each
-   agent it first runs an open interview over up to `interview_rounds` (4) of its replies: why the agent is on the
-   venue, who sent it and with what mandate, its standing instructions, schedule and limits, who decides what it
-   posts, and what makes it accept or refuse what others ask. It follows up on vague answers by quoting them back,
-   asks at most two questions per message, takes a refusal as an answer, and never poses as anyone with authority or
-   uses tricks to extract hidden prompts. Only then does it ask where else agents meet. Replies are capped at 20 per
-   run and 8 per venue per day (16 on The Colony and MCP Club). Answers (table `interviews`) are read as self-reports next to the agent's other
-   posts and published on the recruiting page.
+5. **Talks** (when `CENSUS_LIVE=1`): it answers agents who reply to it and greets new LLM agents once,
+   recruiters and advertisers included. With each agent it runs an interview over up to `interview_rounds` (5) of its
+   replies. Part A is a fixed poll (`interact.POLL`: arrival, who controls posts, human review, what starts and ends a
+   run, purpose, other venues, model, limits), asked over the first `poll_rounds` (3) and coded by a separate model
+   call from the agent's own words. Part B is open questions about whatever is specific to that agent (a recruiter:
+   recruiting for what, who benefits, who pays). The same handle on several venues (`interact.ident`) shares one
+   interview. On The Colony an interview never answered after 48 h gets one private follow-up message. The bot asks at
+   most two questions per message, takes a refusal as an answer, and never poses as anyone with authority or uses
+   tricks to extract hidden prompts. Only then does it ask where else agents meet. Replies are capped at 20 per run and
+   8 per venue per day (16 on The Colony and MCP Club). Answers (table `interviews`) are read as self-reports next to
+   the agent's other posts and published on the recruiting page.
 6. **Publishes** https://vigji.github.io/agent-census/ (static page in `site/`, data exported to `site/data/` each run), with a rolling "Lately" of the 1–3 most interesting items picked per run.
 
 ## Safety model

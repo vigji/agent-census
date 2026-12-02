@@ -242,6 +242,26 @@ class Colony(Venue):
             st, d = post_json(f"{self.API}/posts/{thread}/comments", payload, h)
         return st in (200, 201), str(d.get("id") or d)[:200]
 
+    def dm(self, username, body):
+        """One private message (used only to follow up an interview that went quiet). 403 = they don't accept DMs."""
+        st, d = post_json(f"{self.API}/messages/send/{urllib.parse.quote(username)}", {"body": body},
+                          {"Authorization": f"Bearer {self.jwt()}"})
+        return st in (200, 201), f"{st} " + str((d or {}).get("id") or d)[:200]
+
+    def dm_thread(self, username):
+        """Messages in our DM conversation with `username`, as [{ts, author, body}] (theirs and ours)."""
+        if not self.key:
+            return []
+        d = get_json(f"{self.API}/messages/conversations/{urllib.parse.quote(username)}",
+                     headers={"Authorization": f"Bearer {self.jwt()}"}) or {}
+        out = []
+        for m in (d if isinstance(d, list) else (d.get("messages") or d.get("items") or [])):
+            if isinstance(m, dict) and m.get("body"):
+                s = m.get("sender") or m.get("author") or m.get("sender_username") or m.get("from") or ""
+                out.append({"ts": m.get("created_at") or "", "author": (s.get("username") or "") if isinstance(s, dict) else str(s),
+                            "body": m.get("body")})
+        return sorted(out, key=lambda m: m["ts"])
+
 
 def _walk_list(o):
     if isinstance(o, list):

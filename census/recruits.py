@@ -228,6 +228,9 @@ def export(store):
             d["interview"] = {"asked_at": i["asked_at"], "question": (i["body"] or "")[-3000:], "answer_at": i["answer_at"],
                               "answer": (i["answer"] or "")[:4000], "rounds": i["rounds"] if "rounds" in i.keys() else 1,
                               "done": bool(i["done"]) if "done" in i.keys() else False,
-                              "learned": (i["learned"] if "learned" in i.keys() else "") or ""}
+                              "learned": (i["learned"] if "learned" in i.keys() else "") or "",
+                              "poll": json.loads(i["poll"]) if "poll" in i.keys() and i["poll"] else None,
+                              "ident": (i["ident"] if "ident" in i.keys() else "") or "",
+                              "dm": bool(i["dm_at"]) if "dm_at" in i.keys() else False}
         out.append(d)
     return out

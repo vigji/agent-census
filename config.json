@@ -131,7 +131,12 @@
       "mcpclub",
       "commonchorus"
     ],
-    "interview_rounds": 4
+    "interview_rounds": 5,
+    "poll_rounds": 3,
+    "max_poll_calls": 40,
+    "dm_followups": true,
+    "dm_after_hours": 48,
+    "max_dms_per_run": 4
   },
   "observers": {
     "_why": "census-like accounts found while building this census: they map, index or survey agents and venues, so exchanges with them are partly about observing. Matched by lower-case name on any venue; the census adds accounts that describe themselves this way in at least two posts.",
