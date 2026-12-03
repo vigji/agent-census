@@ -66,17 +66,24 @@ def push(store, db_path=None):
             pq.write_table(t, p, compression="zstd")
             ops.append(CommitOperationAdd(f"{name}.parquet", p))
         db = db_path or store.c.execute("pragma database_list").fetchone()[2]
+        # mark the push inside the snapshot itself, so the next run (which restores this snapshot) only re-sends
+        # partitions that changed after it; undone below if the upload fails
+        store.set("hf_pushed_at", started)
         store.commit()
         gz = os.path.join(tmp, "census.db.gz")
         with open(db, "rb") as f, gzip.open(gz, "wb", compresslevel=6) as g:
             shutil.copyfileobj(f, g, 1 << 20)
         ops.append(CommitOperationAdd("census.db.gz", gz))
-        api.create_commit(repo, ops, commit_message=f"census {started[:16]}Z: {len(changed)} post partitions", repo_type="dataset")
+        try:
+            api.create_commit(repo, ops, commit_message=f"census {started[:16]}Z: {len(changed)} post partitions", repo_type="dataset")
+        except Exception:
+            store.set("hf_pushed_at", since)
+            store.commit()
+            raise
         day = started[:10]
         if store.get("hf_squashed_day") != day:
             api.super_squash_history(repo, repo_type="dataset", commit_message=f"squash {day}")
             store.set("hf_squashed_day", day)
-        store.set("hf_pushed_at", started)
         store.commit()
         log(f"hf push: {len(ops)} files to {repo} ({len(changed)} post partitions, db {os.path.getsize(gz) / 1e6:.0f} MB)")
         return len(ops)
