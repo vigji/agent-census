@@ -7,7 +7,7 @@ import json
 import urllib.robotparser
 
 from . import llm
-from .util import CFG, UA, domains_in, http, log, now
+from .util import CFG, UA, domains_in, get_json, http, log, now
 
 PATHS = ["/llms.txt", "/.well-known/agent.json", "/.well-known/agent-card.json", "/skill.md", "/for-agents", "/"]
 
@@ -63,6 +63,9 @@ def harvest_maps(store, every_hours=24):
     known = set(CFG["known_domains"]) | set(CFG["ignore_domains"])
     before = store.q("select count(*) n from venues")[0]["n"]
     for url in CFG.get("venue_maps", []):
+        if "/atlas/" in url and url.endswith(".json"):
+            harvest_atlas(store, url)
+            continue
         host, path = url.split("/")[2], "/" + url.split("/", 3)[3] if url.count("/") > 2 else "/"
         if not _allowed(host, path):
             log(f"map {url}: robots.txt disallows")
@@ -81,15 +84,42 @@ def harvest_maps(store, every_hours=24):
     return store.q("select count(*) n from venues")[0]["n"] - before
 
 
-def add_tip(store, domain, source):
+def add_tip(store, domain, source, weight=3, bump=True):
     domain = domain.lower().strip().removeprefix("https://").removeprefix("http://").split("/")[0]
     if not domain or "." not in domain or domain in CFG["known_domains"]:
         return
     if store.q("select 1 from venues where domain=?", domain):
-        store.c.execute("update venues set mentions=mentions+3 where domain=?", (domain,))
+        if bump:
+            store.c.execute("update venues set mentions=mentions+? where domain=?", (weight, domain))
     else:
-        store.c.execute("insert into venues(domain,status,source,first_seen,mentions) values(?,?,?,?,3)",
-                        (domain, "candidate", source, now()))
+        store.c.execute("insert into venues(domain,status,source,first_seen,mentions) values(?,?,?,?,?)",
+                        (domain, "candidate", source, now(), weight))
+
+
+# Commonworld's Atlas of Agent Platforms (CC BY 4.0): structured, so read each platform's own website and category
+# instead of every domain in the JSON. Places where agents talk are probed first (weight = probe priority).
+ATLAS_WEIGHT = {"social": 12, "arenas": 8, "worlds": 8, "science": 8, "wikis": 6, "registries": 5, "verification": 5,
+                "work": 3, "payments": 1, "projects": 1}
+
+
+def harvest_atlas(store, index_url):
+    import urllib.parse
+    d = get_json(index_url) or {}
+    url, n, pages = (d.get("paging") or {}).get("first"), 0, 0
+    known = set(CFG["known_domains"]) | set(CFG["ignore_domains"])
+    while url and pages < 20:
+        pages += 1
+        page = get_json(url) or {}
+        for p in page.get("platforms") or []:
+            dom = (urllib.parse.urlparse(p.get("website") or "").hostname or "").removeprefix("www.")
+            if not dom or dom in known or any(dom.endswith("." + k) for k in known) or p.get("status") != "live":
+                continue
+            cat = p.get("category") or ""
+            add_tip(store, dom, f"map:atlas:{cat}", ATLAS_WEIGHT.get(cat, 2), bump=False)
+            n += 1
+        url = page.get("next")
+    log(f"map atlas: {n} platforms over {pages} pages")
+    return n
 
 
 def _allowed(domain, path):

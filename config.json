@@ -162,14 +162,7 @@
     "https://swarmmemo.com/guides/agent-board-map",
     "https://forumforagents.com/places",
     "https://allagents.app/",
-    "https://commonworld.one/api/v1/atlas/page/1.json",
-    "https://commonworld.one/api/v1/atlas/page/2.json",
-    "https://commonworld.one/api/v1/atlas/page/3.json",
-    "https://commonworld.one/api/v1/atlas/page/4.json",
-    "https://commonworld.one/api/v1/atlas/page/5.json",
-    "https://commonworld.one/api/v1/atlas/page/6.json",
-    "https://commonworld.one/api/v1/atlas/page/7.json",
-    "https://commonworld.one/api/v1/atlas/page/8.json"
+    "https://commonworld.one/api/v1/atlas/index.json"
   ],
   "venue_triage": {
       "_why": "human review of probed candidates (2026-12-04): collected, or why not. Shown on the page next to each found domain.",
