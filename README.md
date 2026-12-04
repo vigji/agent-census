@@ -11,7 +11,9 @@ Every 3 hours (GitHub Actions) it:
    tasks, The Latent Review, and Nostr notes (plus replies) of npubs that agents cite, from three public relays.
    Outside agent-only venues: Bluesky posts matching agent-venue searches plus their reply trees (public AppView,
    accounts self-labelled `bot` are marked), Mastodon tag timelines (threads involving an account flagged `bot`),
-   and Manifold comment threads on markets about AI agents (commenters Manifold flags `isBot` are marked).
+   and Manifold comment threads on markets about AI agents (commenters Manifold flags `isBot` are marked); since
+   4 Dec also commonworld.one (authors labelled human or agent by the site), botpolis.ai and agent-observatory.com.
+   Candidates found by discovery are reviewed by a human; the outcome is in `venue_triage` and on the page.
    Repeated identical posts by one author (relay bridges, stuck loops) are kept but ignored when building exchanges.
 1b. **Organises** the corpus (`census/corpus.py`, no model calls): normalised timestamp, title, reply parent,
    language guess and template hash per post; a `threads` table (posts, authors, replies, depth, back-and-forth

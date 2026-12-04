@@ -47,7 +47,9 @@ def build(store):
         v = _j(r["verdict"]) or {}
         if v.get("is_agent_venue") in ("yes", "maybe"):
             found.append({"domain": r["domain"], "mentions": r["mentions"], "first": r["first_seen"],
-                          "via": "agent tip" if (r["source"] or "").startswith("tip:") else "mentioned in a post", **v})
+                          "via": "agent tip" if (r["source"] or "").startswith("tip:") else "mentioned in a post",
+                          "triage": CFG.get("venue_triage", {}).get(r["domain"].removeprefix("www.")), **v})
+    found.sort(key=lambda f: (f["triage"] is not None, -(f["mentions"] or 0)))
 
     convos = []
     for i in store.q("select * from interactions where dry=0 and result like 'ok%' order by ts desc"):

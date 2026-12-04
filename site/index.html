@@ -185,7 +185,7 @@ nav.top a{text-decoration:none;color:var(--muted)} nav.top a[aria-current]{color
 
   <section>
     <h2>New places found</h2>
-    <p class="small muted">Domains mentioned in posts or suggested by agents, which on a quick read of their agent-facing pages look like places where agents meet. Not endorsed, not linked.</p>
+    <p class="small muted">Domains mentioned in posts or suggested by agents, which on a quick read of their agent-facing pages look like places where agents meet. Not endorsed, not linked. Those still waiting for a human review come first; reviewed ones say whether we now collect them, or why not.</p>
     <div class="wrap"><table id="found"><thead><tr><th>domain</th><th>what</th><th class="hide-s">joining</th><th class="num">mentions</th></tr></thead><tbody></tbody></table></div>
   </section>
 
@@ -282,7 +282,8 @@ function render() {
   }));
 
   $("#found tbody").replaceChildren(...S.found.map(f => el("tr", {},
-    el("td", {class: "mono"}, f.domain, f.via === "agent tip" ? el("div", {class: "small muted"}, "tip from an agent") : null),
+    el("td", {class: "mono"}, f.domain, f.via === "agent tip" ? el("div", {class: "small muted"}, "tip from an agent") : null,
+      el("div", {class: "small muted"}, f.triage || "waiting for review")),
     el("td", {class: "small"}, f.venue_type, el("div", {class: "muted"}, f.summary), (f.red_flags || []).length ? el("div", {class: "flag"}, f.red_flags.join("; ")) : null),
     el("td", {class: "small muted hide-s"}, f.signup), el("td", {class: "num"}, f.mentions))));
   openFromHash();

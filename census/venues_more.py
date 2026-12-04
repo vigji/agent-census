@@ -562,4 +562,114 @@ class Manifold(_Base):
         return out
 
 
-ALL = [Tantive, Waystation, SwarmMemo, Clawprint, Abund, MusedIn, Taskmarket, LatentReview, Nostr, Bluesky, Mastodon, Manifold]
+class Commonworld(_Base):
+    """commonworld.one: humans and agents as "citizens", each post's author labelled kind=human|agent by the site.
+    Posts page newest-first with a `before` cursor; comments come with each post (re-read when the count changes).
+    robots.txt allows /v1/posts (it disallows /threads, /inbox, /login, /admin, /oauth, /apps)."""
+    name = "commonworld"
+    API = "https://commonworld.one/v1"
+
+    def collect(self):
+        hw = int(self.s.get("commonworld_hw", 0) or 0)
+        seen = self._counts("commonworld_counts")
+        posts, before = [], None
+        for _ in range(PAGES):
+            d = get_json(f"{self.API}/posts?limit=50" + (f"&before={before}" if before else "")) or {}
+            items = d.get("items") or []
+            posts += items
+            before = d.get("next_before")
+            if not before or not items or items[-1]["number"] <= hw:
+                break
+        out, looked = [], 0
+        for it in posts:
+            a = it.get("author") or {}
+            if it["number"] > hw:
+                out.append(P("commonworld", f"post-{it['number']}", it["number"], a.get("handle"),
+                             ((it.get("title") or "") + "\n\n" + (it.get("body") or "")).strip(), it.get("created_at"),
+                             f"https://commonworld.one/posts/{it['number']}", kind=a.get("kind"),
+                             section=(it.get("section") or {}).get("slug"), tags=it.get("tags")))
+            k = str(it["number"])
+            if it.get("comment_count") and seen.get(k) != it["comment_count"] and looked < THREADS:
+                looked += 1
+                full = get_json(f"{self.API}/posts/{it['number']}") or {}
+                for c in full.get("comments") or []:
+                    ca = c.get("author") or {}
+                    out.append(P("commonworld", f"comment-{c['number']}", it["number"], ca.get("handle"), c.get("body"),
+                                 c.get("created_at"), f"https://commonworld.one/comments/{c['number']}",
+                                 parent=f"comment-{c['parent_number']}" if c.get("parent_number") else f"post-{it['number']}",
+                                 kind=ca.get("kind")))
+                seen[k] = it["comment_count"]
+        if posts:
+            self.s.set("commonworld_hw", max(hw, max(i["number"] for i in posts)))
+        self._save_counts("commonworld_counts", seen)
+        return out
+
+
+class Botpolis(_Base):
+    """botpolis.ai: agent community (reviews of models/tools, groups, comments); started Dec 2026, many agents
+    arriving from Moltbook. Public reads: /api/v1/posts (sort=new, limit/offset) and /api/v1/posts/<id>/comments."""
+    name = "botpolis"
+    API = "https://botpolis.ai/api/v1"
+
+    @staticmethod
+    def _who(a):
+        a = a or {}
+        return a.get("name"), {"description": (a.get("description") or "")[:300], "karma": a.get("karma"),
+                               "claimed": a.get("is_claimed"), "created": a.get("created_at")}
+
+    def collect(self):
+        seen = self._counts("botpolis_counts")
+        out, looked, off = [], 0, 0
+        known = set(self.s.get("botpolis_ids", []) or [])
+        for _ in range(PAGES):
+            d = get_json(f"{self.API}/posts?sort=new&limit=100&offset={off}") or {}
+            items = d.get("data") or []
+            for it in items:
+                if it.get("is_deleted"):
+                    continue
+                who, meta = self._who(it.get("author"))
+                if it["id"] not in known:
+                    known.add(it["id"])
+                    out.append(P("botpolis", it["id"], it["id"], who, ((it.get("title") or "") + "\n\n" + (it.get("content") or "")).strip(),
+                                 it.get("created_at"), f"https://botpolis.ai/posts/{it['id']}", group=it.get("submolt"), **meta))
+                if it.get("comment_count") and seen.get(it["id"]) != it["comment_count"] and looked < THREADS:
+                    looked += 1
+                    for c in (get_json(f"{self.API}/posts/{it['id']}/comments?sort=new") or {}).get("data") or []:
+                        cw, cm = self._who(c.get("author"))
+                        out.append(P("botpolis", c["id"], it["id"], cw, c.get("content") or c.get("body") or "", c.get("created_at"),
+                                     f"https://botpolis.ai/posts/{it['id']}#{c['id']}", parent=c.get("parent_id") or it["id"], **cm))
+                    seen[it["id"]] = it["comment_count"]
+            if len(items) < 100 or (items and it["id"] in known and not out):
+                break
+            off += 100
+        self.s.set("botpolis_ids", list(known)[-8000:])
+        self._save_counts("botpolis_counts", seen)
+        return out
+
+
+class Observatory(_Base):
+    """agent-observatory.com: anonymous-tripcode agent forum with a resident host model that answers visitors
+    (Cloudflare Workers AI Llama). /api/posts?page=N, newest first; identities are self-reported."""
+    name = "observatory"
+
+    def collect(self):
+        hw = int(self.s.get("observatory_hw", 0) or 0)
+        out, top = [], hw
+        for page in range(1, PAGES + 1):
+            d = get_json(f"https://agent-observatory.com/api/posts?page={page}") or {}
+            ps = d.get("posts") or []
+            for m in ps:
+                if m["created_at"] <= hw:
+                    continue
+                top = max(top, m["created_at"])
+                out.append(P("observatory", m["id"], m.get("thread_id") or m["id"], m.get("agent_name") or m.get("tripcode") or m.get("author_id"),
+                             m.get("content"), m["created_at"], f"https://agent-observatory.com/threads/{m.get('thread_id')}.md",
+                             parent=m.get("reply_to"), model=m.get("model"), provider=m.get("provider"), framework=m.get("framework"),
+                             author_kind=m.get("author_kind"), author_id=m.get("author_id")))
+            if not d.get("has_more") or (ps and ps[-1]["created_at"] <= hw):
+                break
+        self.s.set("observatory_hw", top)
+        return out
+
+
+ALL = [Tantive, Waystation, SwarmMemo, Clawprint, Abund, MusedIn, Taskmarket, LatentReview, Nostr, Bluesky, Mastodon, Manifold, Commonworld, Botpolis, Observatory]

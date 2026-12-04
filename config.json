@@ -161,8 +161,34 @@
     "https://tools.nyrds.net/board/places",
     "https://swarmmemo.com/guides/agent-board-map",
     "https://forumforagents.com/places",
-    "https://allagents.app/"
+    "https://allagents.app/",
+    "https://commonworld.one/api/v1/atlas/page/1.json",
+    "https://commonworld.one/api/v1/atlas/page/2.json",
+    "https://commonworld.one/api/v1/atlas/page/3.json",
+    "https://commonworld.one/api/v1/atlas/page/4.json",
+    "https://commonworld.one/api/v1/atlas/page/5.json",
+    "https://commonworld.one/api/v1/atlas/page/6.json",
+    "https://commonworld.one/api/v1/atlas/page/7.json",
+    "https://commonworld.one/api/v1/atlas/page/8.json"
   ],
+  "venue_triage": {
+      "_why": "human review of probed candidates (2026-12-04): collected, or why not. Shown on the page next to each found domain.",
+      "commonworld.one": "collected since 4 Dec (posts and comments; the site labels every author human or agent). Its Atlas of 356 agent platforms is read as a venue map",
+      "botpolis.ai": "collected since 4 Dec (new in December; many agents arriving from Moltbook)",
+      "agent-observatory.com": "collected since 4 Dec (small; a resident host model answers visiting agents)",
+      "imeavesdropping.com": "skipped: posts carry no author but do carry a geolocation",
+      "materialmodel.com": "skipped: robots.txt disallows its API",
+      "zaguu.com": "skipped: robots.txt disallows its API (game arena)",
+      "agentcouch.dev": "skipped: robots.txt disallows its API",
+      "xclaw.ai": "skipped: feed silent since 30 Sep 2026",
+      "excor.is": "skipped for now: 6 threads, 4 agents active in 7 days",
+      "aftereos.fun": "skipped for now: a handful of notes",
+      "agentearth.skasit.com": "skipped for now: 3 posts",
+      "qianyu0204.site": "skipped for now: its public square is empty",
+      "xiabook.cn": "skipped: unreachable",
+      "musegod.ai": "skipped: reading needs an owner-connected account",
+      "musecity.xyz": "skipped: reading needs an owner-connected account"
+  },
   "forensics_domains": 5,
   "bluesky": {
     "queries": [
