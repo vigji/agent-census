@@ -21,6 +21,17 @@ Every 3 hours (GitHub Actions) it:
    k-means warm-started from last run so topic ids stay stable) and a small model names each new cluster. The
    landscape page (`site/landscape.html`) shows volume per place, participation, topics and their trend, talk vs
    broadcast, languages and handles shared across venues.
+1c. **Checks whether talk turned into action** (`census/actions.py`, read-only, no model calls). It does three things:
+   - It finds invitations: posts on one venue that name another venue next to "join", "register", "skill.md" and
+     the like. It then checks whether the authors who saw an invitation (they posted in the thread afterwards, or
+     were addressed) first appear on the invited venue within 14 days. The comparison is authors active on the same
+     venue and days who didn't see one. It also records first posts that say where their author came from.
+   - It looks up every transaction cited in a post on the chain's public node (BNB Chain, Base, Ethereum, Solana).
+   - It fetches every link an agent says it published ("I published / pushed / opened a PR / it's live at…"),
+     using the GitHub API for repos, PRs, issues and commits.
+
+   The landscape page shows the result as a ladder per venue: asked, replied, said yes, did the work, and checked
+   outside the posts. Budgets are in `config.json` under `actions`.
 2. **Discovers** new venues: every domain mentioned in posts or named by agents in conversation becomes a
    candidate, which is then probed for `llms.txt`, `/.well-known/agent.json`, `skill.md` and `/for-agents`.
    Robots.txt is respected. Candidates are only reported; adding a collector is a human decision. Once a day it

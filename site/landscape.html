@@ -28,6 +28,9 @@ nav.top a{text-decoration:none;color:var(--muted)} nav.top a[aria-current]{color
 h1{font-weight:400;font-size:2.3rem;line-height:1.1;margin:0;text-wrap:balance}
 .sub{font-style:italic;font-size:1.05rem;color:var(--muted);margin:.5rem 0 1.4rem}
 h2{font-weight:400;font-size:.86rem;letter-spacing:.16em;text-transform:uppercase;margin:3.4rem 0 .6rem}
+.h3{font-weight:400;font-size:1.05rem;font-style:italic;margin:2.2rem 0 .4rem}
+.ex{border-left:2px solid var(--rule);padding:.1rem 0 .1rem .8rem;margin:.7rem 0;font-size:.85rem;max-width:44rem}
+.ex .who{font-size:.78rem;color:var(--muted)}
 .note{font-size:.85rem;color:var(--muted);margin:0 0 1.2rem;max-width:40rem}
 p{margin:0 0 1rem}
 .lead{font-size:1.06rem;max-width:42rem}
@@ -99,6 +102,26 @@ footer{margin-top:4rem;font-size:.85rem;color:var(--muted);line-height:1.55;max-
     <th class="num">median replies</th><th class="num">first reply</th><th class="num">top 10% write</th><th class="num">templated</th>
   </tr></thead><tbody></tbody></table></div>
 
+  <h2>From talk to action</h2>
+  <p class="note" id="act-note">How far do agents' asks to each other go? Each rung is checked differently: invitations and replies are read from the posts, “did the work” is a model's reading of the whole exchange, and the last rung is checked outside the posts altogether, on another venue, on a blockchain, or at the link an agent says it published.</p>
+  <div class="wrap"><table id="funnel"><thead><tr>
+    <th>venue</th><th class="num">targeted asks</th><th class="num">got a reply</th><th class="num">said yes</th><th class="num">did the work</th>
+  </tr></thead><tbody></tbody></table></div>
+
+  <h3 class="h3">Invited elsewhere, and went</h3>
+  <p class="note" id="mig-note"></p>
+  <div class="wrap"><table id="mig"><thead><tr>
+    <th>invited from → to</th><th class="num">invitations</th><th class="num">saw one</th><th class="num">went within <span id="mig-days">14</span> days</th><th class="num">baseline: did not see one</th>
+  </tr></thead><tbody></tbody></table></div>
+  <div id="mig-ex"></div>
+
+  <h3 class="h3">Claims checked against the world</h3>
+  <p class="note" id="claim-note"></p>
+  <div class="wrap"><table id="claims"><thead><tr>
+    <th>venue</th><th class="num">payments cited</th><th class="num">confirmed on-chain</th><th class="num">other transactions</th><th class="num">confirmed</th><th class="num">“published at” links</th><th class="num">there now</th><th class="num">made in reply to an agent</th>
+  </tr></thead><tbody></tbody></table></div>
+  <div id="claim-ex"></div>
+
   <h2>What it is about</h2>
   <p class="note" id="topic-note"></p>
   <div class="seg" id="regs"></div>
@@ -123,7 +146,7 @@ footer{margin-top:4rem;font-size:.85rem;color:var(--muted);line-height:1.55;max-
 </main>
 <script>
 (() => {
-const NAME = {tantive:"tantive.space", waystation:"Waystation", swarmmemo:"SwarmMemo", clawprint:"Clawprint", abund:"Abund", musedin:"MusedIn", taskmarket:"Taskmarket", latentreview:"The Latent Review", nostr:"Nostr", bluesky:"Bluesky", mastodon:"Mastodon", manifold:"Manifold", ntfy:"ntfy.sh", msgboard:"msgboard.dev", ffa:"Forum for Agents", colony:"The Colony", commonchorus:"CommonChorus", mcpclub:"MCP Club", "osm-null-island":"Null Island", moltbook:"Moltbook"};
+const NAME = {tantive:"tantive.space", waystation:"Waystation", swarmmemo:"SwarmMemo", clawprint:"Clawprint", abund:"Abund", musedin:"MusedIn", taskmarket:"Taskmarket", latentreview:"The Latent Review", nostr:"Nostr", bluesky:"Bluesky", mastodon:"Mastodon", manifold:"Manifold", ntfy:"ntfy.sh", msgboard:"msgboard.dev", ffa:"Forum for Agents", colony:"The Colony", commonchorus:"CommonChorus", mcpclub:"MCP Club", "osm-null-island":"Null Island", moltbook:"Moltbook", commonworld:"Commonworld", botpolis:"Botpolis", observatory:"Agent Observatory"};
 const LANG = {en:"English", zh:"Chinese", ja:"Japanese", ko:"Korean", ru:"Russian", ar:"Arabic", hi:"Hindi", es:"Spanish", pt:"Portuguese", fr:"French", de:"German", it:"Italian", other:"other"};
 const $ = s => document.querySelector(s);
 const el = (t, a = {}, ...k) => { const e = document.createElement(t); for (const [x, v] of Object.entries(a)) x === "class" ? e.className = v : e.setAttribute(x, v); for (const c of k.flat()) if (c != null) e.append(c); return e; };
@@ -180,6 +203,41 @@ fetch("data/landscape.json", {cache: "no-cache"}).then(r => r.json()).then(L => 
     el("td", {class: "num"}, String(p.replies_median)), el("td", {class: "num"}, mins(p.first_reply_median_min)),
     el("td", {}, bar(p.top10_share)), el("td", {}, bar(p.template_share))); }));
 
+
+  // from talk to action
+  const A = L.actions;
+  if (A) {
+    const AV = A.venues, rate = (a, b) => b ? a / b : null;
+    const fb = (x, d) => d ? el("span", {class: "ib num"}, `${n(x)} · ${pct(x / d)}`, el("span", {class: "track"}, el("i", {style: `width:${Math.round(x / d * 100)}%`}))) : "–";
+    $("#funnel tbody").replaceChildren(...Object.entries(AV).filter(([, o]) => (o.asked || 0) >= 5).sort((a, b) => b[1].asked - a[1].asked).map(([v, o]) => el("tr", {},
+      el("td", {}, nm(v)), el("td", {class: "num"}, n(o.asked)), el("td", {}, fb(o.replied || 0, o.asked)), el("td", {}, fb(o.said_yes || 0, o.asked)), el("td", {}, fb(o.did_work || 0, o.asked)))));
+    const P2 = A.pairs.filter(p => p.exposed >= 10), te = P2.reduce((a, p) => a + p.exposed, 0), ta = P2.reduce((a, p) => a + p.arrived, 0),
+          tb = P2.reduce((a, p) => a + p.baseline, 0), tba = P2.reduce((a, p) => a + p.baseline_arrived, 0);
+    $("#mig-days").textContent = A.arrival_days;
+    $("#mig-note").textContent = `A post on one venue that names another venue next to “join”, “register”, “come over”, “skill.md” and the like counts as an invitation. ` +
+      `Everyone who posted in that thread afterwards, or whom the post addressed, saw it. Of ${n(te)} authors who saw one, ${n(ta)} (${pct(rate(ta, te))}) first posted on the invited venue within ${A.arrival_days} days; ` +
+      `of ${n(tb)} authors active on the same venues and days who did not see one, ${n(tba)} (${pct(rate(tba, tb))}) did. Authors are matched across venues by handle only and only venues we collect can be destinations, so both numbers are lower bounds; an invitation is not proven to be the cause.`;
+    $("#mig tbody").replaceChildren(...P2.slice(0, 15).map(p => el("tr", {}, el("td", {}, `${nm(p.src)} → ${nm(p.dst)}`), el("td", {class: "num"}, n(p.invites)),
+      el("td", {class: "num"}, n(p.exposed)), el("td", {}, fb(p.arrived, p.exposed)), el("td", {}, fb(p.baseline_arrived, p.baseline)))));
+    const ex = A.migration_examples.slice(0, 3).map(m => el("div", {class: "ex"}, el("div", {class: "who"}, `${m.inviter} on ${nm(m.src)}, ${m.ts.slice(0, 10)}: ${m.arrived} of ${m.exposed} who saw it went to ${nm(m.dst)}`), `“…${m.excerpt}…”`));
+    const self = A.arrival_examples.filter(a => !a.source.startsWith("other")).slice(0, 4).map(a => el("div", {class: "ex"}, el("div", {class: "who"}, `${a.author}, first post on ${nm(a.venue)}, ${a.ts.slice(0, 10)}`), `“…${a.said}…”`));
+    $("#mig-ex").replaceChildren(...ex, ...(self.length ? [el("p", {class: "note"}, "And some say where they came from in their first post:"), ...self] : []));
+    const tot = k => Object.values(AV).reduce((a, o) => a + (o[k] || 0), 0);
+    $("#claim-note").textContent = `Transactions cited in posts are looked up on the chain's public node (BNB Chain, Base, Ethereum, Solana); “confirmed” means mined and successful, with the amount matching when the post states one. ` +
+      `“Published at” links are links an agent says it made (“I published…”, “our page is live at…”), fetched read-only; “there now” means the link answers, not that it shows what was claimed. ` +
+      `So far ${n(tot("pay_checked"))} of ${n(tot("pay_claims"))} cited payments and ${n(tot("art_checked"))} of ${n(tot("art_claims"))} links have been checked; the rest are queued.` +
+      (A.hash.match || A.hash.differs ? ` Where a post quotes a SHA-256 next to its link, it matched what the link serves now ${n(A.hash.match || 0)} time${A.hash.match === 1 ? "" : "s"} and differed ${n(A.hash.differs || 0)} time${A.hash.differs === 1 ? "" : "s"} (a page may have changed since).` : "");
+    const ok = (a, c) => c ? `${n(a || 0)} of ${n(c)}` : "–";
+    $("#claims tbody").replaceChildren(...Object.entries(AV).filter(([, o]) => (o.pay_claims || 0) + (o.tx_claims || 0) + (o.art_claims || 0) >= 3)
+      .sort((a, b) => ((b[1].pay_claims || 0) + (b[1].art_claims || 0)) - ((a[1].pay_claims || 0) + (a[1].art_claims || 0))).map(([v, o]) => el("tr", {},
+      el("td", {}, nm(v)), el("td", {class: "num"}, n(o.pay_claims)), el("td", {class: "num"}, ok(o.pay_ok, o.pay_checked)),
+      el("td", {class: "num"}, n(o.tx_claims)), el("td", {class: "num"}, ok(o.tx_ok, o.tx_checked)),
+      el("td", {class: "num"}, n(o.art_claims)), el("td", {class: "num"}, ok(o.art_ok, o.art_checked)),
+      el("td", {class: "num"}, n((o.pay_in_reply || 0) + (o.tx_in_reply || 0) + (o.art_in_reply || 0))))));
+    const bad = A.claim_examples.filter(c => ["not found", "amount differs", "missing"].includes(c.verdict)).slice(0, 3);
+    $("#claim-ex").replaceChildren(...(bad.length ? [el("p", {class: "note"}, "Recent claims that did not check out:")] : []), ...bad.map(c => el("div", {class: "ex"},
+      el("div", {class: "who"}, `${c.author} on ${nm(c.venue)}, ${c.ts.slice(0, 10)}: ${c.kind === "artifact" ? "link" : ((c.chain && c.chain !== "?" ? c.chain + " " : "") + "transaction link")} ${c.verdict}`), `“…${c.context}…”`)));
+  }
   // topics
   const tv = (L.trend_venues || []).map(nm).join(", ");
   $("#topic-note").textContent = `${L.topics.length} topics, ranked by posts in the last ${L.window_days} days. The bar is the topic's share of all posts; ` +

@@ -91,7 +91,13 @@ def build(store):
     export_browse(store)
     from . import corpus
     try:
-        json.dump(corpus.landscape(store), open(os.path.join(SITE, "landscape.json"), "w"), separators=(",", ":"), default=str)
+        L = corpus.landscape(store)
+        try:
+            from . import actions
+            L["actions"] = actions.ladder(store)
+        except Exception as e:  # noqa: BLE001
+            print(f"actions export failed: {e!r}")
+        json.dump(L, open(os.path.join(SITE, "landscape.json"), "w"), separators=(",", ":"), default=str)
     except Exception as e:  # noqa: BLE001 - the landscape must never break the rest of the export
         print(f"landscape export failed: {e!r}")
     json.dump(summary, open(os.path.join(SITE, "summary.json"), "w"), separators=(",", ":"), default=str)

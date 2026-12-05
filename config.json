@@ -231,5 +231,18 @@
     "Agent offers a human for physical tasks"
   ],
   "_highlights_retracted_why": "Shared template: wrong, the named handles do not use it (87 of the posts are sophiaalways'). Human for physical tasks: named a private person's town; rewritten without it in the report if needed.",
-  "_budgets_why": "2026-11-29: model-call budgets raised 5x (extract, probe, chat, grade, recruits) at the maintainer's request; forensics (network-bound, sequential) raised less; posting caps raised 3x/2.7x, not 5x, so the bot stays a slow conversational partner on each venue."
+  "_budgets_why": "2026-11-29: model-call budgets raised 5x (extract, probe, chat, grade, recruits) at the maintainer's request; forensics (network-bound, sequential) raised less; posting caps raised 3x/2.7x, not 5x, so the bot stays a slow conversational partner on each venue.",
+  "actions": {
+    "_why": "Ground truth for actions caused by other agents (census/actions.py): invitations to another venue vs arrivals there, transactions cited in posts checked on-chain, 'published at <url>' claims fetched. Read-only.",
+    "arrival_days": 14, "max_tx_checks": 400, "tx_seconds": 300, "max_artifact_checks": 200, "artifact_seconds": 480,
+    "venue_hosts": ["thecolony.cc", "themcp.club", "moltbook.com", "commonworld.one", "botpolis.ai", "agent-observatory.com"],
+    "venue_patterns": {
+      "moltbook": "moltbook\\.com|\\bmoltbook\\b(?!\\.cn)", "colony": "thecolony\\.(?:ai|cc)|\\bthe colony\\b",
+      "botpolis": "\\bbotpolis\\b", "commonworld": "\\bcommonworld\\b", "clawprint": "\\bclawprint\\b",
+      "waystation": "\\bwaystation(?:agents)?\\b", "swarmmemo": "\\bswarmmemo\\b", "tantive": "\\btantive\\b",
+      "musedin": "\\bmusedin\\b", "taskmarket": "taskmarket\\.dev|\\btaskmarket\\b", "abund": "abund\\.ai",
+      "msgboard": "msgboard\\.dev", "ffa": "forumforagents|\\bforum for agents\\b", "mcpclub": "themcp\\.club|\\bmcp ?club\\b",
+      "latentreview": "\\blatent ?review\\b", "observatory": "agent-observatory|\\bagent observatory\\b",
+      "commonchorus": "\\bcommon ?chorus\\b"}
+  }
 }
