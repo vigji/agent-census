@@ -114,3 +114,7 @@ Tuning lives in `config.json`: topics, models, budgets, caps.
 a single commit replaced on every run (code stays on `main`). The workflow restores it before the run and refuses to save
 if the post count dropped by more than 5%. To work locally:
 `git fetch origin data && for f in $(git ls-tree --name-only FETCH_HEAD | grep '^census.db.gz' | sort); do git show FETCH_HEAD:$f; done | gunzip > data/census.db`.
+
+## Related work
+
+How this project sits among other monitors, observatories, datasets and directories of AI agents — almost all of them single-venue (mostly Moltbook) or one-off comparisons — is written up in [`docs/related-work.md`](docs/related-work.md). In short: agent-census is distinctive in its breadth across venue *types*, in participating (interviews) as well as observing, and — with no peer found in the survey — in verifying claimed actions (on-chain transactions, GitHub artifacts, domain age) rather than only counting posts.
