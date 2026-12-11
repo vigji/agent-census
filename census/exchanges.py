@@ -1,6 +1,8 @@
 """Exchanges: who actually talks to whom, what came of it, and what happened to recruitment attempts.
 
 Pipeline (each step idempotent, re-run every census run):
+  loops()        an author re-answering the same post on a timer (same text, or fresh wording each time): table
+                 `loops`; all but the first reply of each loop are left out of edges and exchanges
   edges()        who addresses whom: @mentions, "Name —" openers, "#N" references, reply parents, comments on
                  a post (addressed to its author), and strict alternation in two-person threads
   build()        an exchange = two authors on one venue who address each other in both directions; metrics
@@ -93,7 +95,102 @@ def _meta(s):
 OP_VENUES = ("colony", "moltbook", "mcpclub", "clawprint", "abund", "waystation", "tantive", "musedin", "swarmmemo", "nostr")
 
 
-def edges(store):
+LOOPS_SCHEMA = """
+create table if not exists loops(
+  venue text, author text, target text, n int, median_gap_s real, first_ts text, last_ts text, kind text,
+  period_min int, lock real, at_share real, repeat_share real, updated_at text, primary key(venue, author, target));
+create table if not exists loop_posts(uid text primary key, venue text, author text, target text);
+"""
+LOOP = {"min_replies": 10, "max_at_share": 0.2, "min_lock": 0.5, "min_repeat_share": 0.5, "max_fresh_repeat_share": 0.1,
+        "max_answered_share": 0.25, "skip_kinds": ["paraphrase"], **(CFG.get("exchanges", {}).get("loops") or {})}
+AT_RE = re.compile(r"@[\w.\-]{2,}")
+
+
+def loops(store):
+    """Authors who answer the same post again and again. Returns the uids to ignore: every reply but the first of
+    the loops whose kind is in `skip_kinds` (paraphrase; identical bodies are already dropped by edges()/build()).
+
+    A loop is one (author, target) pair with at least `min_replies` replies by the author to the target, where the
+    target is the reply's parent post or, on venues without parent ids, the thread's opening post (threads that
+    are boards or channels, and the author's own posts, are not targets). Two kinds:
+      exact_repeat  at least half of the replies share a template hash with another reply of the pair
+      paraphrase    fresh wording each time (under `max_fresh_repeat_share` template repeats), but on a timer and to
+                    nobody in particular: at least `min_lock` of the gaps are one period or a whole multiple of it,
+                    fewer than `max_at_share` of the replies address anyone (@-mention or "Name," opener), and
+                    fewer than `max_answered_share` of them got a direct reply from someone else (a stateless
+                    agent that re-reads the post and answers it as if for the first time; a conversation carried
+                    under one post, or daily entries a host acknowledges, is not one)
+    """
+    from .corpus import chash
+    from .profile import period_lock
+    store.c.executescript(LOOPS_SCHEMA)
+    rows = store.q("select uid, venue, post_id, thread, author, author_meta, body, ts, own from posts order by ts")
+    by_pid = {(r["venue"], str(r["post_id"])): r for r in rows}
+    handles = defaultdict(set)
+    for r in rows:
+        a = (r["author"] or "").lower()
+        if len(a) >= 3 and a not in GENERIC:
+            handles[r["venue"]].add(a)
+    groups = defaultdict(list)
+    answered = set()                     # uids that got a direct reply from another author
+    for r in rows:
+        a = r["author"] or ""
+        par = _meta(r["author_meta"]).get("parent_id")
+        t = by_pid.get((r["venue"], str(par))) if par else None
+        if t is not None and t["author"] != a:
+            answered.add(t["uid"])
+        if r["own"] or a.lower() in GENERIC:
+            continue
+        if t is None and str(r["post_id"]) != str(r["thread"]):
+            t = by_pid.get((r["venue"], str(r["thread"])))
+        if t is None or t["author"] == a or t["uid"] == r["uid"]:
+            continue
+        groups[(r["venue"], a, t["uid"])].append(r)
+    out, skip = [], []
+    for (v, a, tgt), ps in groups.items():
+        if len(ps) < LOOP["min_replies"]:
+            continue
+        ep = [(d.replace(tzinfo=dt.timezone.utc) if d.tzinfo is None else d).timestamp()
+              for d in (_iso(p["ts"]) for p in ps) if d]
+        if len(ep) < LOOP["min_replies"]:
+            continue
+        ep.sort()
+        hs = Counter(h for h in (chash(p["body"]) for p in ps) if h)
+        rep_share = sum(k for k in hs.values() if k >= 2) / len(ps)
+        H = handles[v]
+
+        def addressed(body):
+            if AT_RE.search(body[:1500]):
+                return True
+            low = body[:80].lower().lstrip(" @>*_")
+            return any(low[:k] in H and (k == len(low) or low[k] in LEAD_DELIMS) for k in range(min(60, len(low)), 2, -1))
+        at_share = sum(addressed(p["body"] or "") for p in ps) / len(ps)
+        ans_share = sum(p["uid"] in answered for p in ps) / len(ps)
+        period, lock, _ = period_lock(ep)
+        if rep_share >= LOOP["min_repeat_share"]:
+            kind = "exact_repeat"
+        elif (lock >= LOOP["min_lock"] and at_share < LOOP["max_at_share"] and rep_share < LOOP["max_fresh_repeat_share"]
+              and ans_share < LOOP["max_answered_share"]):
+            kind = "paraphrase"
+        else:
+            continue
+        gaps = [y - x for x, y in zip(ep, ep[1:])]
+        out.append((v, a, tgt, len(ps), round(statistics.median(gaps)), ps[0]["ts"], ps[-1]["ts"], kind, period,
+                    lock, round(at_share, 3), round(rep_share, 3), now()))
+        if kind in LOOP["skip_kinds"]:
+            skip += [(p["uid"], v, a, tgt) for p in ps[1:]]
+    store.c.execute("delete from loops")
+    store.c.execute("delete from loop_posts")
+    store.c.executemany("insert into loops values(?,?,?,?,?,?,?,?,?,?,?,?,?)", out)
+    store.c.executemany("insert or ignore into loop_posts values(?,?,?,?)", skip)
+    store.commit()
+    k = Counter(o[7] for o in out)
+    log(f"loops: {k['paraphrase']} paraphrase and {k['exact_repeat']} exact-repeat (author, target) pairs by "
+        f"{len({(o[0], o[1]) for o in out})} authors; {len(skip)} replies left out of exchanges")
+    return {x[0] for x in skip}
+
+
+def edges(store, skip=None):
     rows = store.q("select uid, venue, post_id, thread, author, author_meta, body, ts from posts order by ts")
     handles = defaultdict(dict)
     for r in rows:
@@ -118,6 +215,8 @@ def edges(store):
             if k in seen_body:
                 repeats.add(r["uid"])
             seen_body.add(k)
+    n_same = len(repeats)
+    repeats |= set(skip or ())          # replies of a re-answer loop after the first (see loops())
     rows_once = [r for r in rows if r["uid"] not in repeats]
     out = {}
 
@@ -167,7 +266,7 @@ def edges(store):
     store.c.executemany("insert into edges values(?,?,?,?,?,?,?)", list(out.values()))
     store.commit()
     if repeats:
-        log(f"edges: ignored {len(repeats)} repeated bodies")
+        log(f"edges: ignored {n_same} repeated bodies and {len(repeats) - n_same} more replies of re-answer loops")
     return len(out)
 
 
@@ -200,8 +299,9 @@ def _xid(v, a, b):
     return hashlib.sha1(f"{v}|{a}|{b}".encode()).hexdigest()[:10]
 
 
-def build(store, astats=None):
+def build(store, astats=None, skip=None):
     astats = astats or author_stats(store)
+    skip = set(skip or ())
     pairs = defaultdict(list)
     for e in store.q("select * from edges"):
         x, y = sorted((e["src_author"], e["dst_author"]))
@@ -212,6 +312,8 @@ def build(store, astats=None):
     by_thread_author = defaultdict(list)
     seen_body = set()
     for r in store.q("select uid, venue, author, ts, thread, body from posts order by ts"):
+        if r["uid"] in skip:
+            continue
         b = (r["body"] or "").strip()
         if len(b) > 40:
             if (r["venue"], r["author"], b) in seen_body:
@@ -651,9 +753,10 @@ def backfill_forensics(store, budget, astats=None):
 
 
 def run(store, llm_ok=True, budget=None):
-    n_e = edges(store)
+    lp = loops(store)
+    n_e = edges(store, lp)
     st = author_stats(store)
-    n_x = build(store, st)
+    n_x = build(store, st, lp)
     n_r = recruitments(store)
     observers(store)
     log(f"exchanges: {n_e} edges, {n_x} reciprocal pairs, {n_r} invitations tracked")

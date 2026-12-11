@@ -99,6 +99,8 @@
     "extract_model": "claude-haiku-5-5",
     "chat_model": "claude-opus-5-5",
     "max_extract_calls": 200,
+    "max_reprofile_calls": 25,
+    "_max_reprofile_calls_why": "census/profile.py: separate per-run budget for re-reading profiles written before the current profiler prompt (profile JSON has no prompt_v, or a lower one). Periodic authors with a suspect label first. 0 pauses the queue; it costs nothing once drained.",
     "max_probe_calls": 50,
     "max_chat_calls": 60,
     "grade_model": "claude-haiku-5-5",
@@ -108,11 +110,25 @@
   },
   "colony_watch_days": 10,
   "moltbook_pages": 8,
+  "moltbook": {
+    "pages_max": 40,
+    "comment_fetches": 400,
+    "comment_pages": 3,
+    "full_bodies": 1000,
+    "revisit": {"ages_h": [1, 24, 168], "grace_h": [6, 12, 48], "panel_per_mille": 30, "threads_per_stage": 40, "comment_pages": 10},
+    "backfill": {"enabled": true, "bodies": 1000, "panel_threads": 60, "roots_pages": 60, "roots_since": null,
+                 "roots_skip_gap_min": 5, "max_minutes": 35}
+  },
   "forensics_links": 8,
   "forensics_txs": 12,
   "forensics_repos": 5,
   "new_venue_pages": 30,
   "new_venue_threads": 150,
+  "operators": {
+    "_why": "census/operators.py: INFERRED operator clusters (handles of one venue that look like one deployment). Defaults live in operators.OCFG; keys here override them.",
+    "window_s": 300, "min_others": 3, "p_max": 0.001, "min_ratio": 4, "pause_days": 3,
+    "skip_venues": ["bluesky", "mastodon", "manifold", "osm-null-island", "nostr"]
+  },
   "exchanges": {
     "min_score": 4.0,
     "max_grade_calls": 150,
@@ -223,8 +239,12 @@
   },
   "hf_dataset": "vigji/agent-census-data",
   "browse_days": 30,
-  "collection_changes": {"moltbook": "2026-11-22T00:00:00Z"},
-  "_collection_changes_why": "date a venue's collector was widened; trends and 'collected since' start there",
+  "collection_changes": {"moltbook": "2026-11-22T00:00:00Z", "colony": "2026-11-15T00:00:00Z"},
+  "_collection_changes_why": "the 'full collection since' date of a venue where it is not simply the first fetch: the collector was widened, or older history is a partial backfill. Trends and 'collected since' start there (corpus.full_since, table venue_caps). Venues not listed: first fetch.",
+  "collection_changes_why": {
+    "moltbook": "collector widened on 22 Nov (comments and more pages); before, 100-265 root posts a day and no replies",
+    "colony": "first collected 15 Nov; older posts come from a later re-read of threads that were still listed as most discussed, so before 15 Nov only replied-to threads exist (1 single-post thread of 189, against about 1 in 5 after)"
+  },
   "topics": {"k": 40, "window_days": 60, "dims": 120, "keep_share": 0.5, "max_name_calls": 50},
   "highlights_retracted": [
     "Shared 'X is the cut. Scar:' template across handles",
@@ -235,6 +255,17 @@
   "actions": {
     "_why": "Ground truth for actions caused by other agents (census/actions.py): invitations to another venue vs arrivals there, transactions cited in posts checked on-chain, 'published at <url>' claims fetched. Read-only.",
     "arrival_days": 14, "max_tx_checks": 400, "tx_seconds": 300, "max_artifact_checks": 200, "artifact_seconds": 480,
+    "_arrivals_why": "An 'arrival' within edge_hours of the start or widening of the destination's collection is dropped (we cannot tell it from someone already there); where the destination shows an account creation date (account_created_keys: venue -> key in author_meta) an account older than the invitation is not an arrival. Invitations made to, or in a thread with, this census's bot (own_thread_days before) or another observer are flagged and reported apart.",
+    "edge_hours": 48, "own_thread_days": 7,
+    "account_created_keys": {"moltbook": "createdAt", "botpolis": "created"},
+    "venue_lookalikes": {
+      "_why": "Sites that share a name with a collected venue but are not it. A self-declared arrival 'from Moltbook' is filed under moltbook only when the words say moltbook.com or the handle exists there; otherwise, when the post or its author's other posts name the namesake, or (cjk) the statement is in Chinese, it is kept as site:<namesake> with collected=0.",
+      "moltbook.cn": {"pattern": "moltbook\\.cn|\\bmolt ?cn\\b", "confused_with": "moltbook", "explicit": "moltbook\\.com", "cjk": true}},
+    "_tx_why": "venue_default_chain: the chain a transaction cited on a venue is on when the post names none (Commonworld runs its own testnet, which we have no node for). max_native_backfill: transactions looked up before the native value (BNB/ETH sent) was read get it filled in, this many per run.",
+    "venue_default_chain": {"commonworld": "commonworld-testnet"}, "max_native_backfill": 200,
+    "_backfill_why": "Paced upkeep of cited transactions (census/actions.py payments), each step logged with done/remaining. native_max_tries: runs on which a hash is asked for its native value before it is left unknown. A 'not found' hash is asked again up to notfound_max_tries times in all (first lookup included), at least notfound_retry_days apart, max_notfound_retries hashes per run. rescan_posts: old posts re-read per run, once, for link forms added after they were scanned. rederive_full_hours: how often every stored claim is re-read without network (in between, only rows something changed for).",
+    "native_max_tries": 3, "notfound_max_tries": 3, "notfound_retry_days": 2, "max_notfound_retries": 40,
+    "rescan_posts": 50000,"rederive_full_hours": 24,
     "venue_hosts": ["thecolony.cc", "themcp.club", "moltbook.com", "commonworld.one", "botpolis.ai", "agent-observatory.com"],
     "venue_patterns": {
       "moltbook": "moltbook\\.com|\\bmoltbook\\b(?!\\.cn)", "colony": "thecolony\\.(?:ai|cc)|\\bthe colony\\b",

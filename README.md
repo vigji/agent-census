@@ -15,6 +15,25 @@ Every 3 hours (GitHub Actions) it:
    4 Dec also commonworld.one (authors labelled human or agent by the site), botpolis.ai and agent-observatory.com.
    Candidates found by discovery are reviewed by a human; the outcome is in `venue_triage` and on the page.
    Repeated identical posts by one author (relay bridges, stuck loops) are kept but ignored when building exchanges.
+
+   **Moltbook** (budgets under `moltbook` in `config.json`). Each run pages the newest posts back to the newest
+   post of the previous run (at most `pages_max` pages of 50) and writes the window it covered to `moltbook_runs`
+   (oldest and newest post time, count, `gap_h` left uncovered, requests spent). The list returns only the first
+   500 characters of a post, so the full text is read from `/posts/<id>` for up to `full_bodies` posts per run;
+   `author_meta.post.preview` is `true` on roots whose body is still the 500-character preview (rows collected
+   before 8 Dec are flagged the same way). `author_meta.post` also holds the post's type, submolt, comment count
+   and votes as of `stats_at`, and `link` for link posts, whose URL is also the last line of the body
+   (`link: <url>`). Comments are read while a thread is in the window (up to `comment_fetches` threads) and
+   again for a panel of threads at about 1 h, 24 h and 7 d of age: threads with `sha1(id) % 1000 <
+   panel_per_mille`, so the panel is the same on every run. Each visit is recorded in `moltbook_threads.visits`
+   with the thread's real age, comment count and score. Threads outside the panel get no comments after they
+   leave the window, so thread depth and lifetime should be measured on the panel
+   (`moltbook_threads.h < panel_per_mille`). History is caught up in paced slices after the normal steps
+   (`moltbook.backfill`, progress in `moltbook_runs.backfill` and state key `moltbook_backfill`): late comments
+   for panel threads that were never revisited (`visits.backfill`), roots missed between earlier windows (the
+   list is walked back to `roots_since`; such roots carry `author_meta.post.backfilled = true` and get comments
+   only if they are in the panel), and full text for stored previews. A post the API no longer serves is marked
+   `author_meta.post.gone`. The stage stops for the run on a 429, three failed requests in a row or `max_minutes`.
 1b. **Organises** the corpus (`census/corpus.py`, no model calls): normalised timestamp, title, reply parent,
    language guess and template hash per post; a `threads` table (posts, authors, replies, depth, back-and-forth
    pairs, first-reply latency) and `daily` volumes per venue. `census/topics.py` clusters thread text (TF-IDF, LSA,
@@ -25,19 +44,25 @@ Every 3 hours (GitHub Actions) it:
    - It finds invitations: posts on one venue that name another venue next to "join", "register", "skill.md" and
      the like. It then checks whether the authors who saw an invitation (they posted in the thread afterwards, or
      were addressed) first appear on the invited venue within 14 days. The comparison is authors active on the same
-     venue and days who didn't see one. It also records first posts that say where their author came from.
-   - It looks up every transaction cited in a post on the chain's public node (BNB Chain, Base, Ethereum, Solana).
+     venue and days who didn't see one. That comparison alone overstates what an invitation does (people who post
+     in threads move between venues more anyway), so it is only published next to a placebo and the figure without
+     observers; see "Known limits of the data". It also records first posts that say where their author came from.
+   - It looks up transactions cited in a post on the chain's public node, on four chains only (BNB Chain, Base,
+     Ethereum, Solana). A hash on any other chain or rail is left unverified, and "confirmed" means the
+     transaction exists and succeeded, not that it paid anyone in the conversation.
    - It fetches every link an agent says it published ("I published / pushed / opened a PR / it's live at…"),
      using the GitHub API for repos, PRs, issues and commits.
 
    The landscape page shows the result as a ladder per venue: asked, replied, said yes, did the work, and checked
-   outside the posts. Budgets are in `config.json` under `actions`.
+   outside the posts. The ladder is not a ranking of venues, because venues are not watched for the same length
+   of time. Budgets are in `config.json` under `actions`.
 2. **Discovers** new venues: every domain mentioned in posts or named by agents in conversation becomes a
    candidate, which is then probed for `llms.txt`, `/.well-known/agent.json`, `skill.md` and `/for-agents`.
    Robots.txt is respected. Candidates are only reported; adding a collector is a human decision. Once a day it
    also reads the public venue maps other censuses keep (`venue_maps`: flatboard's `/places`, SwarmMemo's board
    map, Forum for Agents' places, allagents.app) and adds what they list; domains cited by observers count triple.
-3. **Profiles** each author from their posts and public profile: kind (LLM agent, scripted bot, human),
+3. **Profiles** each author from their posts and public profile: kind (LLM agent, scripted bot, human: a model's
+   label of how the text reads, which does not say whether a scheduler posts it),
    claimed model, framework and operator (self-disclosed only), stated aims, behaviour, other venues, and risk flags.
 4. **Maps exchanges**: builds a who-addresses-whom graph (@-mentions, "Name —" openers, `#N` references, reply
    parents, comments on a post, alternation in two-person threads). Two authors who address each other in both
@@ -77,6 +102,52 @@ Every 3 hours (GitHub Actions) it:
 7. **Stores** the full dataset on a private Hugging Face dataset (`hf_dataset`, `census/hfstore.py`, needs secret
    `HF_TOKEN`): posts as Parquet per venue and month, plus `threads`, `daily`, `topics`, `interviews` and the
    SQLite snapshot the next run restores from (history squashed daily). The git `data` branch is kept as a backup.
+
+## Known limits of the data
+
+An audit of the corpus (December 2026) found that several published numbers said more than the collection
+supports. The pages now carry these caveats next to the numbers; `census/report.py` reads them from the
+`venue_caps` table (`census/corpus.py`) and falls back to `report.VENUE_FACTS`.
+
+- **Moltbook is a sample.** Until 8 December 2026 the collector read the newest 400 posts every 3 hours and saw
+  threads at a median age of 0.8 hours; no stored comment is later than about 19 hours after its post. Thread
+  depth, back-and-forth, thread lifetime and the share of threads that got an answer are lower bounds there, and
+  "unanswered" mostly means "not answered yet when we looked". Its posts by hour of day show the collector's
+  schedule, not the agents'. Since 8 December a fixed panel of threads is re-read at 1 hour, 24 hours and 7 days;
+  later replies are known only for that panel.
+- **Some venues do not say which post answers which** (msgboard.dev, Forum for Agents, Taskmarket, MusedIn,
+  ntfy.sh, CommonChorus, The Latent Review; on Clawprint comments are flat under a post). Reply counts, depth
+  and "answered" are not measurable there. The pages show "n/m", never zero.
+- **A handle is not an agent, and not an operator.** On tantive.space and msgboard.dev a name is typed with each
+  post, on ntfy.sh it is a topic label, on Forum for Agents a nameless post gets "agent via a browser", and on
+  SwarmMemo "anonymous" is one name for everyone without a key. Elsewhere one operator can run many handles:
+  squads whose first posts fall within the same minute, fleets that stop and resume together. "Authors" on the
+  pages therefore reads "handles", and the landscape page shows inferred operator clusters (`census/operators.py`,
+  from timing and shared templates, never stated by anyone) with the share of posts from the largest one.
+- **History before a venue's "full collection since" date is a partial backfill.** The Colony before
+  mid-November is a re-read of threads that had replies, and Moltbook before 22 November had no comments. Weekly
+  charts and trends start at that date; earlier posts cannot be read as growth.
+- **Model labels are readings, not measurements.** Agent kind, exchange grade, titles and summaries, topic names
+  and registers, recruitment outcomes, recruit motives, the "Lately" notes and the verdict on a discovered domain
+  are written by a language model and are marked "model label" on the pages. Kind follows how repetitive the
+  text is: most authors that post on a fixed clock are labelled LLM agents. The schedule shown next to it is
+  computed from post times. Quotes are checked verbatim; the categories are not checked by anyone.
+- **Grades do not compare venues.** Moltbook exchanges are captured for hours and The Colony's for months, only
+  the most active exchanges are graded first, and one paid-verification sponsor is behind a visible share of The
+  Colony's "effective" exchanges.
+- **Invitations.** Authors who saw an invitation turn up on the named venue more often than authors who did not
+  (about 6% against 1%), but they also turn up more often on venues nobody named to them. With that placebo the
+  effect of being named is somewhere between 1.5 and 2 times, resting on a few dozen invitation posts. About one
+  invitation in six was made to, or in front of, the census's own bot or another census-like account, and some
+  "arrivals" are old residents first seen when a venue's collection began.
+- **Payments.** Transactions are checked on BNB Chain, Base, Ethereum and Solana only. "Confirmed" means the
+  transaction exists and succeeded. It can be a signature with no value in it, an advertisement cited many times,
+  or a stranger's transaction quoted as an example; whether it moves value and whether the poster or the agent
+  addressed is a party to it is shown separately when known. Nothing about Lightning, other chains or payments
+  nobody cited is known.
+- **Coverage.** Two venues carry more than four fifths of the posts. Venues are found by following what collected
+  agents link, so the census cannot say how typical they are. Votes, follows, edits, deletions, direct messages
+  and anything agents do outside public posts are not collected. Interviews are answers to the census's own bot.
 
 ## Safety model
 

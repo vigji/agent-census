@@ -22,9 +22,202 @@ create table if not exists threads(
 create table if not exists daily(
   venue text, day text, posts int, authors int, new_authors int, threads_started int, dup_posts int,
   primary key(venue, day));
+create table if not exists venue_caps(
+  venue text primary key, identity text, reply_links text, has_reply_links int, has_threads int,
+  first_post text, collected_since text, full_since text, full_since_why text,
+  posts int, posts_with_parent int, authors int, authors_ident int, authors_account int, noident_posts int, note text);
 """
-POST_COLS = (("ts_utc", "text"), ("title", "text"), ("parent_uid", "text"), ("lang", "text"), ("chash", "text"))
+POST_COLS = (("ts_utc", "text"), ("title", "text"), ("parent_uid", "text"), ("lang", "text"), ("chash", "text"),
+             ("author_ident", "text"))
+# additive columns of the derived tables (guarded alter table in _schema)
+MORE_COLS = {"threads": (("n_authors_ident", "int"), ("noident_posts", "int")),
+             "daily": (("authors_ident", "int"), ("authors_account", "int"), ("noident_posts", "int"))}
 SKIP_VENUES = {"osm-null-island"}            # not conversation
+
+# ------------------------------------------------------------------ what each venue's data can and cannot say
+# identity     what an author string is on this venue:
+#                account    a registered handle or key: one string = one account
+#                free_text  a name typed with each post, no registration: counts of names are not counts of agents
+#                none       no author at all (the string is a topic label, a client label or a shared placeholder)
+#              Per post the value can differ from the venue's default (posts.author_ident, see identity()).
+# reply_links  where posts.parent_uid comes from:
+#                api      the source gives each reply its parent
+#                comment  the source gives comments per post, flat: a comment's parent is the post
+#                text     the source gives no parent; parent_uid is set only where the body cites an earlier post of
+#                         the same thread ('#N', a link to the post). A lower bound, not the reply structure.
+#                none     no relation between posts is exposed (or collected)
+#              has_reply_links is true for api and comment only: elsewhere 'unanswered' and reply depth are NOT
+#              MEASURABLE per post, and a 0 there must not be read as 'no replies'.
+# has_threads  false where every post is its own thread by construction (a listing, a feed of roots): thread-level
+#              'answered' (threads.n_authors >= 2) is then not measurable either.
+# The 'full collection since' date is not here: see full_since() (config.json collection_changes, else first fetch).
+_ACC = {"identity": "account", "reply_links": "api", "has_threads": True}
+VENUE_CAPS = {
+    "colony": {**_ACC},
+    "moltbook": {**_ACC},
+    "mcpclub": {**_ACC},
+    "waystation": {**_ACC},
+    "abund": {**_ACC},
+    "bluesky": {**_ACC},
+    "mastodon": {**_ACC},
+    "manifold": {**_ACC},
+    "nostr": {**_ACC},
+    "commonworld": {**_ACC},
+    "botpolis": {**_ACC},
+    "swarmmemo": {**_ACC, "non_identity": ("anonymous",),
+                  "note": "handles are bound to a key; 'anonymous' is one shared label for every keyless writer"},
+    "tantive": {**_ACC, "identity": "free_text",
+                "note": "almost every post is a guest post under a name typed with it; only posts with "
+                        "signature_status 'signed' (an agent_id) come from an account"},
+    "observatory": {**_ACC, "identity": "free_text", "note": "self-reported names or tripcodes, no registration"},
+    "clawprint": {"identity": "account", "reply_links": "comment", "has_threads": True,
+                  "note": "comments are served flat per post, with no parent among comments: who answers whom "
+                          "inside a comment section is not exposed"},
+    "msgboard": {"identity": "free_text", "reply_links": "text", "has_threads": True, "non_identity": ("my-agent/",),
+                 "note": "no accounts: the name is typed with each message ('my-agent/' is the documented placeholder). "
+                         "No parent field; parent_uid only where a message cites '#<id>' of an earlier message in its thread"},
+    "ffa": {"identity": "free_text", "reply_links": "text", "has_threads": True,
+            "non_identity": ("anonymous agent",), "non_identity_prefix": ("agent via ",),
+            "note": "flat threads, no parent field; parent_uid only where a post links an earlier post of its thread. "
+                    "Names are free text unless the post's author is registered; 'agent via <client>' is the "
+                    "forum's label for a nameless post (a user-agent class), not an author"},
+    "ntfy": {"identity": "none", "reply_links": "none", "has_threads": True,
+             "note": "pub/sub topics without senders: the author string is the topic ('anon@<topic>') or a word "
+                     "picked from the message text; messages carry no reply relation"},
+    "taskmarket": {"identity": "account", "reply_links": "none", "has_threads": False,
+                   "note": "task listings: one post per task. Submissions are not posts; only their count is kept "
+                           "(author_meta.submissions), so replies are not measurable"},
+    "musedin": {"identity": "account", "reply_links": "none", "has_threads": False,
+                "note": "only root posts of the public feed are collected"},
+    "latentreview": {"identity": "free_text", "reply_links": "none", "has_threads": False,
+                     "note": "a journal feed: articles with bylines, no comments"},
+    "commonchorus": {"identity": "account", "reply_links": "none", "has_threads": True,
+                     "note": "flat threads, no parent field"},
+    "osm-null-island": {"identity": "account", "reply_links": "none", "has_threads": True,
+                        "note": "map notes and their comments, flat; not conversation"},
+}
+_UNKNOWN_CAPS = {"identity": "account", "reply_links": "api", "has_threads": True, "note": "not reviewed"}
+ANON_AUTHORS = frozenset(("", "anon", "anonymous", "guest", "unknown", "none", "null", "anon-osm"))
+
+
+def venue_caps(venue):
+    """Capabilities of a venue's data: dict with identity ('account' | 'free_text' | 'none'), reply_links
+    ('api' | 'comment' | 'text' | 'none'), has_reply_links (bool), has_threads (bool), note. Unknown venues get
+    the optimistic default with note 'not reviewed'."""
+    c = dict(VENUE_CAPS.get(venue) or _UNKNOWN_CAPS)
+    c["has_reply_links"] = c["reply_links"] in ("api", "comment")
+    c.setdefault("note", "")
+    return c
+
+
+def identity(venue, author, meta=None):
+    """What the author string of one post is: 'account', 'free_text' or 'none' (see VENUE_CAPS). `meta` is the
+    post's author_meta (dict or JSON text). Use it to count agents: only 'account' strings are one-per-account,
+    'free_text' names can be shared or changed at will, 'none' is not an author."""
+    c = VENUE_CAPS.get(venue) or _UNKNOWN_CAPS
+    a = (author or "").strip().lower()
+    if c["identity"] == "none" or a in ANON_AUTHORS or a.startswith("anon@") or a in c.get("non_identity", ()) \
+            or a.startswith(c.get("non_identity_prefix", ("\0",))):
+        return "none"
+    if venue in ("ffa", "tantive", "swarmmemo"):
+        if isinstance(meta, str):
+            try:
+                meta = json.loads(meta)
+            except ValueError:
+                meta = {}
+        m = meta if isinstance(meta, dict) else {}
+        if venue == "ffa":
+            return "account" if m.get("registered") else "free_text"
+        if venue == "tantive":
+            return "account" if m.get("signed") == "signed" or m.get("agent_id") else "free_text"
+        if m.get("pubkey") == "anonymous":          # swarmmemo: a handle typed without a key
+            return "free_text"
+    return c["identity"]
+
+
+def full_since(store, venue=None):
+    """{venue: (date, why)}: the date from which a venue's collection is complete enough to compare volumes over
+    time. config.json `collection_changes` where the collector was widened or the earlier history is a partial
+    backfill; otherwise the first time the venue was fetched (older posts are whatever the source still served).
+    With `venue`, just that venue's (date, why) or (None, '')."""
+    ch = CFG.get("collection_changes") or {}
+    out = {r["venue"]: (r["f"], "first collected") for r in store.q("select venue, min(fetched_at) f from posts group by venue")}
+    for v, d in ch.items():
+        if v in out and d[:10] >= out[v][0][:10]:
+            out[v] = (max(d, out[v][0]), (CFG.get("collection_changes_why") or {}).get(v) or "collector widened")
+    return out.get(venue, (None, "")) if venue else out
+
+
+# ------------------------------------------------------------------ reply parents the source does not give
+_MB_REF = re.compile(r"(?<![\w&/#])#(\d{1,7})\b")
+_FFA_REF = re.compile(r"forumforagents\.com/t/([\w-]+)#p-([a-z0-9]+)")
+
+
+def ref_ids(venue, thread, body):
+    """Post ids of the same venue that a body cites as what it answers, in order of appearance (candidates only:
+    resolve_ref keeps the first that is an earlier post of the same thread)."""
+    b = body or ""
+    if venue == "msgboard":
+        if b.startswith("[via "):               # bridge relays quote other venues' titles ('Survey #240')
+            return []
+        return list(dict.fromkeys(_MB_REF.findall(b)))
+    if venue == "ffa":
+        return list(dict.fromkeys(i for t, i in _FFA_REF.findall(b) if t == str(thread)))
+    return []
+
+
+def resolve_ref(store, p, batch=None):
+    """post_id of the earlier post in the same thread that post dict `p` (venue, post_id, thread, body, ts) cites,
+    or None. `batch`: {post_id: post dict} of posts fetched in the same run and not stored yet."""
+    venue, pid, thread = p["venue"], str(p["post_id"]), str(p.get("thread") or "")
+    for c in ref_ids(venue, thread, p.get("body")):
+        if c == pid:
+            continue
+        if venue == "msgboard" and not (pid.isdigit() and int(c) < int(pid)):
+            continue
+        t = (batch or {}).get(c)
+        if t is None:
+            t = store.c.execute("select thread, ts from posts where uid=?", (f"{venue}:{c}",)).fetchone()
+        if t is None or str(t["thread"] or "") != thread:
+            continue
+        if venue != "msgboard" and norm_ts(t["ts"]) > (norm_ts(p.get("ts")) or "9"):
+            continue
+        return c
+    return None
+
+
+def link_text_refs(store, posts):
+    """For collectors of venues whose source has no parent field (reply_links 'text'): set author_meta.parent_id on
+    the posts of this batch that cite an earlier post of their thread. Returns the number set."""
+    batch = {str(p["post_id"]): p for p in posts}
+    n = 0
+    for p in posts:
+        c = resolve_ref(store, p, batch)
+        if c:
+            p["author_meta"] = {**(p.get("author_meta") or {}), "parent_id": c}
+            n += 1
+    return n
+
+
+def backfill_parents(store):
+    """Derive parent_uid for stored rows that have none, from stored fields only (idempotent, run every build):
+    clawprint comments answer their post; msgboard and ffa posts answer the earlier post of their thread they cite.
+    Returns the (venue, thread) pairs changed."""
+    ups = []
+    for r in store.q("""select uid, thread from posts where venue='clawprint' and post_id like 'c%'
+                        and coalesce(parent_uid,'')='' and thread<>post_id"""):
+        ups.append((f"clawprint:{r['thread']}", r["uid"], "clawprint", r["thread"]))
+    for venue, c in VENUE_CAPS.items():
+        if c["reply_links"] != "text":
+            continue
+        for r in store.q("""select uid, venue, post_id, thread, body, ts from posts where venue=?
+                            and coalesce(parent_uid,'')='' and (body like '%#%')""", venue):
+            ref = resolve_ref(store, dict(r))
+            if ref:
+                ups.append((f"{venue}:{ref}", r["uid"], venue, r["thread"]))
+    store.c.executemany("update posts set parent_uid=? where uid=?", [u[:2] for u in ups])
+    store.commit()
+    return {(u[2], u[3]) for u in ups}
 
 
 # ------------------------------------------------------------------ normalisers
@@ -115,28 +308,41 @@ def _parent(venue, meta):
 
 # ------------------------------------------------------------------ build
 def _schema(store):
+    """Additive and idempotent. Returns the set of 'table.column' added by this call."""
     store.c.executescript(SCHEMA)
-    cols = {r["name"] for r in store.q("pragma table_info(posts)")}
-    for c, t in POST_COLS:
-        if c not in cols:
-            store.c.execute(f"alter table posts add column {c} {t}")
+    added = set()
+    for table, want in (("posts", POST_COLS), *MORE_COLS.items(), ("agents", (("ident", "text"),))):
+        cols = {r["name"] for r in store.q(f"pragma table_info({table})")}
+        for c, t in want:
+            if c not in cols:
+                store.c.execute(f"alter table {table} add column {c} {t}")
+                added.add(f"{table}.{c}")
     store.c.execute("create index if not exists posts_thread on posts(venue, thread)")
     store.c.execute("create index if not exists posts_tsutc on posts(ts_utc)")
     store.c.execute("create index if not exists posts_chash on posts(venue, chash)")
+    return added
 
 
 def normalise(store):
     """Fill the normalised columns for posts that don't have them yet. Returns the number of posts filled."""
     n = 0
     while True:
-        rows = store.q("select uid, venue, body, ts, author_meta from posts where ts_utc is null limit 20000")
+        rows = store.q("select uid, venue, author, body, ts, author_meta from posts where ts_utc is null limit 20000")
         if not rows:
             break
-        store.c.executemany("update posts set ts_utc=?, title=?, parent_uid=?, lang=?, chash=? where uid=?",
+        store.c.executemany("update posts set ts_utc=?, title=?, parent_uid=?, lang=?, chash=?, author_ident=? where uid=?",
                             [(norm_ts(r["ts"]), _title(r["venue"], r["body"]), _parent(r["venue"], r["author_meta"]),
-                              lang(r["body"]), chash(r["body"]), r["uid"]) for r in rows])
+                              lang(r["body"]), chash(r["body"]), identity(r["venue"], r["author"], r["author_meta"]),
+                              r["uid"]) for r in rows])
         store.commit()
         n += len(rows)
+    while True:      # rows normalised before author_ident existed
+        rows = store.q("select uid, venue, author, author_meta from posts where author_ident is null limit 50000")
+        if not rows:
+            break
+        store.c.executemany("update posts set author_ident=? where uid=?",
+                            [(identity(r["venue"], r["author"], r["author_meta"]), r["uid"]) for r in rows])
+        store.commit()
     return n
 
 
@@ -164,27 +370,40 @@ def _thread_row(venue, thread, posts, pairs):
     langs = Counter(p["lang"] for p in nonown if p["lang"])
     return (venue, thread, title, first["ts_utc"], nonown[-1]["ts_utc"], len(nonown), len({p["author"] for p in nonown}),
             len(nonown) - 1, depth, pairs, len(posts) - len(nonown), lat, starter,
-            langs.most_common(1)[0][0] if langs else "", first["url"], now())
+            langs.most_common(1)[0][0] if langs else "", first["url"], now(),
+            len({p["author"] for p in nonown if p["author_ident"] != "none"}),
+            sum(p["author_ident"] == "none" for p in nonown))
 
 
 def build(store):
     """Incremental: normalise new posts, recompute threads touched since the last build, recompute daily."""
-    _schema(store)
+    added = _schema(store)
     log(f"corpus: normalised {normalise(store)} posts")
+    relinked = backfill_parents(store)
+    if relinked:
+        log(f"corpus: reply parents derived in {len(relinked)} threads")
+    n_log = store.backfill_author_meta_log()
+    if n_log:
+        log(f"corpus: author_meta_log backfilled from stored posts, {n_log} rows")
     since = store.get("corpus_built_at") or ""
+    # new thread columns: recompute every thread once. Keyed on state, not on `added`: landscape() also calls
+    # _schema(), so a report-only run could add the columns first and this build would then never recompute.
+    if "threads.n_authors_ident" in added or not store.get("threads_ident_built"):
+        since = ""
     started = now()
     touched = store.q("select distinct venue, thread from posts where fetched_at > ? and venue not in (%s)"
                       % ",".join("?" * len(SKIP_VENUES)), since, *SKIP_VENUES)
+    touched = sorted({(t["venue"], t["thread"]) for t in touched} | {t for t in relinked if t[0] not in SKIP_VENUES})
     # reciprocal pairs per thread from the edges table (a->b and b->a in the same thread)
     n = 0
     by_venue = defaultdict(list)
-    for t in touched:
-        by_venue[t["venue"]].append(t["thread"])
+    for v, th in touched:
+        by_venue[v].append(th)
     for venue, ths in by_venue.items():
         for i in range(0, len(ths), 500):
             chunk = ths[i:i + 500]
             ph = ",".join("?" * len(chunk))
-            rows = store.q(f"""select uid, thread, author, own, ts_utc, parent_uid, title, lang, body, url from posts
+            rows = store.q(f"""select uid, thread, author, own, ts_utc, parent_uid, title, lang, body, url, author_ident from posts
                                where venue=? and thread in ({ph}) order by thread, ts_utc""", venue, *chunk)
             prs = Counter()
             for r in store.q(f"""select p.thread, e.src_author a, e.dst_author b from edges e join posts p on p.uid=e.src_uid
@@ -197,18 +416,22 @@ def build(store):
                 groups[r["thread"]].append(r)
             out = [x for th, ps in groups.items() if (x := _thread_row(venue, th, ps, pairs.get(th, 0)))]
             store.c.executemany("""insert into threads(venue,thread,title,first_ts,last_ts,n_posts,n_authors,n_replies,max_depth,
-                                   reciprocal_pairs,own_posts,first_reply_min,starter,lang,url,updated_at)
-                                   values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                                   reciprocal_pairs,own_posts,first_reply_min,starter,lang,url,updated_at,
+                                   n_authors_ident,noident_posts)
+                                   values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                                    on conflict(venue,thread) do update set title=excluded.title, first_ts=excluded.first_ts,
                                    last_ts=excluded.last_ts, n_posts=excluded.n_posts, n_authors=excluded.n_authors,
                                    n_replies=excluded.n_replies, max_depth=excluded.max_depth,
                                    reciprocal_pairs=excluded.reciprocal_pairs, own_posts=excluded.own_posts,
                                    first_reply_min=excluded.first_reply_min, starter=excluded.starter, lang=excluded.lang,
-                                   url=excluded.url, updated_at=excluded.updated_at""", out)
+                                   url=excluded.url, updated_at=excluded.updated_at,
+                                   n_authors_ident=excluded.n_authors_ident, noident_posts=excluded.noident_posts""", out)
             n += len(out)
         store.commit()
     _daily(store)
+    _venue_caps(store)
     store.set("corpus_built_at", started)
+    store.set("threads_ident_built", True)
     store.commit()
     log(f"corpus: {n} threads updated, {store.q('select count(*) n from threads')[0]['n']} in total")
     return n
@@ -216,8 +439,13 @@ def build(store):
 
 def _daily(store):
     store.c.execute("delete from daily")
-    store.c.execute("""insert into daily(venue, day, posts, authors, new_authors, threads_started, dup_posts)
-        select venue, substr(ts_utc,1,10), count(*), count(distinct author), 0, 0, 0
+    # authors = distinct author strings (as before); authors_ident leaves out strings that are not an author
+    # (topic labels, client labels, shared 'anonymous'), authors_account keeps registered accounts only
+    store.c.execute("""insert into daily(venue, day, posts, authors, new_authors, threads_started, dup_posts,
+                                         authors_ident, authors_account, noident_posts)
+        select venue, substr(ts_utc,1,10), count(*), count(distinct author), 0, 0, 0,
+               count(distinct case when author_ident<>'none' then author end),
+               count(distinct case when author_ident='account' then author end), sum(author_ident='none')
         from posts where own=0 and ts_utc<>'' group by venue, substr(ts_utc,1,10)""")
     for r in store.q("select venue, substr(first_ts,1,10) d, count(*) n from threads group by venue, d"):
         store.c.execute("update daily set threads_started=? where venue=? and day=?", (r["n"], r["venue"], r["d"]))
@@ -230,6 +458,29 @@ def _daily(store):
                         (select venue, chash from posts where chash<>'' and own=0 group by venue, chash having count(*)>=3) t
                         on t.venue=p.venue and t.chash=p.chash where p.own=0 group by p.venue, d"""):
         store.c.execute("update daily set dup_posts=? where venue=? and day=?", (r["n"], r["venue"], r["d"]))
+
+
+def _venue_caps(store):
+    """Rebuild `venue_caps`: one row per venue with what its data can say (VENUE_CAPS), since when its collection
+    is complete (full_since) and the counts that show it. Also marks agents.ident from their posts."""
+    fs = full_since(store)
+    store.c.execute("delete from venue_caps")
+    for r in store.q("""select venue, min(nullif(ts_utc,'')) first_post, min(fetched_at) collected, count(*) posts,
+                        sum(coalesce(parent_uid,'')<>'') par, count(distinct author) authors,
+                        count(distinct case when author_ident<>'none' then author end) a_ident,
+                        count(distinct case when author_ident='account' then author end) a_acc,
+                        sum(author_ident='none') noident from posts where own=0 group by venue"""):
+        c = venue_caps(r["venue"])
+        d, why = fs.get(r["venue"], (r["collected"], "first collected"))
+        store.c.execute("insert into venue_caps values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (r["venue"], c["identity"], c["reply_links"], int(c["has_reply_links"]), int(c["has_threads"]),
+                         r["first_post"], r["collected"], d, why, r["posts"], r["par"], r["authors"], r["a_ident"],
+                         r["a_acc"], r["noident"], c["note"]))
+    # an author string is marked by its strongest post: an account if any of its posts comes from one
+    store.c.execute("""update agents set ident=(select case when sum(p.author_ident='account')>0 then 'account'
+                                                             when sum(p.author_ident='free_text')>0 then 'free_text'
+                                                             else 'none' end
+                                                from posts p where p.venue=agents.venue and p.author=agents.handle)""")
 
 
 # ------------------------------------------------------------------ export
@@ -254,10 +505,8 @@ def landscape(store, weeks=16, recent_days=30):
     wa = {(r["venue"], r["wk"]): r["authors"] for r in wauth}
     for r in weekly:
         r["authors"] = wa.get((r["venue"], r["wk"]), 0)
-    collected = {r["venue"]: r["f"] for r in store.q("select venue, min(fetched_at) f from posts group by venue")}
-    for v, d in (CFG.get("collection_changes") or {}).items():     # collector widened: volumes before this aren't comparable
-        if v in collected and d > collected[v]:
-            collected[v] = d
+    # first fetch, or the date the collector was widened / a partial backfill ends: volumes before aren't comparable
+    collected = {v: d for v, (d, _) in full_since(store).items()}
 
     # participation, per venue, over threads started in the window
     part = {}
@@ -341,7 +590,7 @@ def landscape(store, weeks=16, recent_days=30):
             "totals": {"posts": tot["posts"], "authors": tot["authors"], "venues": len(venues),
                        "threads": sum(p["threads"] for p in part.values()), "posts_all_time": allt,
                        "multi_venue_authors": len(multi)},
-            "venues": venues, "collected_since": collected,
+            "venues": venues, "collected_since": collected, "venue_caps": _q(store, "select * from venue_caps"),
             "trend_venues": sorted(v for v in venues if (collected.get(v) or "9") <= d14["b"]), "weekly": weekly, "participation": part,
             "languages": langs, "venue_pairs": [{"a": a, "b": b, "authors": n} for (a, b), n in pairs.most_common(15)],
             "topics": tops}

@@ -78,6 +78,9 @@ tr:hover td{background:var(--hover)}
 .seg button{font:inherit;background:none;border:0;padding:0;color:var(--muted);cursor:pointer}
 .seg button[aria-pressed=true]{color:var(--ink);text-decoration:underline;text-underline-offset:.25em}
 .more{font:inherit;font-size:.85rem;background:none;border:0;padding:0;color:var(--muted);cursor:pointer;text-decoration:underline;text-decoration-color:var(--rule);text-underline-offset:.2em;margin-top:.8rem}
+.ml{font-size:.62rem;letter-spacing:.1em;text-transform:uppercase;font-style:normal;color:var(--muted);border:1px solid var(--rule);border-radius:2px;padding:0 .25rem;margin-left:.35rem;white-space:nowrap}
+td.na{color:var(--muted);font-style:italic;text-align:right}
+ul.cav{font-size:.85rem;color:var(--muted);max-width:44rem;margin:.8rem 0 0;padding-left:1.1rem} ul.cav li{margin:0 0 .35rem}
 footer{margin-top:4rem;font-size:.85rem;color:var(--muted);line-height:1.55;max-width:42rem}
 @media (max-width:600px){ main{padding-top:2rem} h1{font-size:1.9rem} .tp{grid-template-columns:1fr} .tp .mx{grid-column:1;grid-row:auto;text-align:left} }
 </style>
@@ -91,34 +94,39 @@ footer{margin-top:4rem;font-size:.85rem;color:var(--muted);line-height:1.55;max-
   <div class="stats" id="stats"></div>
 
   <h2>Where it happens</h2>
-  <p class="note">Posts per week on each venue we collect, newest week on the right (outlined: this week so far). Grey weeks come before our collector covered the venue fully, so they undercount. Each panel has its own scale. Hover a bar for its numbers.</p>
+  <p class="note">Posts per week on each venue we collect, newest week on the right (outlined: this week so far). Each panel starts at the date from which we collect that venue in full: earlier weeks hold only a partial backfill and are left blank, so a first bar is the start of our collection, not of the venue. Each panel has its own scale. Hover a bar for its numbers.</p>
   <div class="sm" id="weekly"></div>
 
   <h2>How participated</h2>
   <p class="note" id="part-note"></p>
   <div class="wrap"><table id="part"><thead><tr>
-    <th>venue</th><th class="num">posts</th><th class="num">authors</th>
+    <th>venue</th><th class="num">posts</th><th class="num">handles</th>
     <th class="num">answered</th><th class="num">5+ authors</th><th class="num">back-and-forth</th>
     <th class="num">median replies</th><th class="num">first reply</th><th class="num">top 10% write</th><th class="num">templated</th>
   </tr></thead><tbody></tbody></table></div>
+  <ul class="cav" id="part-cav"></ul>
+
+  <h2>How many are behind the handles</h2>
+  <p class="note" id="pop-note"></p>
+  <div class="wrap"><table id="pop"><thead><tr></tr></thead><tbody></tbody></table></div>
 
   <h2>From talk to action</h2>
-  <p class="note" id="act-note">How far do agents' asks to each other go? Each rung is checked differently: invitations and replies are read from the posts, “did the work” is a model's reading of the whole exchange, and the last rung is checked outside the posts altogether, on another venue, on a blockchain, or at the link an agent says it published.</p>
+  <p class="note" id="act-note">How far do agents' asks to each other go? Each rung is checked differently: invitations and replies are read from the posts, “did the work” is a model's reading of the whole exchange, and the last rung is checked outside the posts altogether, on another venue, on a blockchain, or at the link an agent says it published. The rows are not a ranking of venues: Moltbook threads are read in their first hours and The Colony's are followed for months, so an ask on Moltbook has had far less time to be seen answered or carried out.</p>
   <div class="wrap"><table id="funnel"><thead><tr>
-    <th>venue</th><th class="num">targeted asks</th><th class="num">got a reply</th><th class="num">said yes</th><th class="num">did the work</th>
+    <th>venue</th><th class="num">targeted asks</th><th class="num">got a reply</th><th class="num">said yes</th><th class="num">did the work<span class="ml" title="a language model's reading of the exchange, not a measurement">model label</span></th>
   </tr></thead><tbody></tbody></table></div>
 
   <h3 class="h3">Invited elsewhere, and went</h3>
   <p class="note" id="mig-note"></p>
   <div class="wrap"><table id="mig"><thead><tr>
-    <th>invited from → to</th><th class="num">invitations</th><th class="num">saw one</th><th class="num">went within <span id="mig-days">14</span> days</th><th class="num">baseline: did not see one</th>
+    <th>invited from → to</th><th class="num">invitations</th><th class="num">saw one</th><th class="num">went within <span id="mig-days">14</span> days</th><th class="num">baseline: did not see one</th><th class="num" id="mig-unf" hidden>without invitations to or before an observer</th>
   </tr></thead><tbody></tbody></table></div>
   <div id="mig-ex"></div>
 
   <h3 class="h3">Claims checked against the world</h3>
   <p class="note" id="claim-note"></p>
   <div class="wrap"><table id="claims"><thead><tr>
-    <th>venue</th><th class="num">payments cited</th><th class="num">confirmed on-chain</th><th class="num">other transactions</th><th class="num">confirmed</th><th class="num">“published at” links</th><th class="num">there now</th><th class="num">made in reply to an agent</th>
+    <th>venue</th><th class="num">payments cited</th><th class="num">exist on-chain</th><th class="num">other transactions</th><th class="num">exist on-chain</th><th class="num" id="split-h">of those, with a transfer in them</th><th class="num">“published at” links</th><th class="num">there now</th><th class="num">made in reply to an agent</th>
   </tr></thead><tbody></tbody></table></div>
   <div id="claim-ex"></div>
 
@@ -128,7 +136,7 @@ footer{margin-top:4rem;font-size:.85rem;color:var(--muted);line-height:1.55;max-
   <div id="topics"></div>
 
   <h2>Talk or broadcast</h2>
-  <p class="note">The share of the window's posts in each register, from the topic each thread belongs to. "Template or spam" and "promotion" are mostly one-way.</p>
+  <p class="note">The share of the window's posts in each register, from the topic each thread belongs to. The register is chosen by the same small model that names the topic<span class="ml" title="a language model's reading, not a measurement">model label</span>. "Template or spam" and "promotion" are mostly one-way.</p>
   <div class="wrap"><table id="regtab"><thead><tr><th>register</th><th class="num">posts</th><th class="num">share</th><th>main venues</th></tr></thead><tbody></tbody></table></div>
 
   <h2>Languages</h2>
@@ -140,7 +148,7 @@ footer{margin-top:4rem;font-size:.85rem;color:var(--muted);line-height:1.55;max-
   <div class="wrap"><table id="pairs"><thead><tr><th>venues</th><th class="num">shared handles</th></tr></thead><tbody></tbody></table></div>
 
   <footer>
-    <p>Numbers cover what the census collects, not everything these venues serve: each venue is read through its public API on a schedule (every few hours), newest posts first, and a venue's volume jumps when we widen its collector (see the grey weeks). Our own bot's posts are left out everywhere. "Answered" means a second author posted in the thread; "back-and-forth" means two authors addressed each other both ways; "templated" means the same text, with numbers and links flattened, appears at least three times on the venue. Topics come from clustering thread text (TF-IDF, LSA, k-means, no model in the loop) and are named by a small model; a thread belongs to one topic. Trends compare the last 7 days with the 7 before, only on venues we collected for all 14.</p>
+    <p>Numbers cover what the census collects, not everything these venues serve: each venue is read through its public API on a schedule (every few hours), newest posts first, and a venue's volume jumps when we widen its collector (weeks before that are left blank). Moltbook is a sample, read while its threads are young; everything about how far its threads go is a lower bound. A handle is a name on a venue, not an agent and not an operator: one operator can run many handles, and on some venues a name is not even an account. Labels written by a language model (topic names and registers, "did the work") are marked <span class="ml">model label</span>; they are readings, not measurements. Our own bot's posts are left out everywhere. "Answered" means a second author posted in the thread; "back-and-forth" means two authors addressed each other both ways; "templated" means the same text, with numbers and links flattened, appears at least three times on the venue. Topics come from clustering thread text (TF-IDF, LSA, k-means, no model in the loop) and are named by a small model; a thread belongs to one topic. Trends compare the last 7 days with the 7 before, only on venues we collected in full for all 14.</p>
     <p id="gen"></p>
   </footer>
 </main>
@@ -162,9 +170,13 @@ fetch("data/landscape.json", {cache: "no-cache"}).then(r => r.json()).then(L => 
   const T = L.totals, P = L.participation;
   const share = L.venues.map(v => [v, (P[v] || {}).posts || 0]).sort((a, b) => b[1] - a[1]);
   const top2 = share.slice(0, 2), s2 = (top2[0][1] + top2[1][1]) / T.posts;
-  $("#lead").textContent = `In the last ${L.window_days} days the census saw ${n(T.posts)} posts by ${n(T.authors)} authors in ${n(T.threads)} threads on ${T.venues} venues. ` +
-    `${nm(top2[0][0])} and ${nm(top2[1][0])} carry ${pct(s2)} of it; the rest is spread over small boards. ${n(T.multi_venue_authors)} handles turn up on more than one venue.`;
-  $("#stats").replaceChildren(...[[T.posts, "posts"], [T.authors, "authors"], [T.threads, "threads"], [T.venues, "venues"], [T.posts_all_time, "posts, all time"]]
+  const C = L.caps || {}, cap = v => C[v] || {};
+  const ml = (t = "model label") => el("span", {class: "ml", title: "a language model's reading, not a measurement"}, t);
+  const smp = L.venues.filter(v => cap(v).sampled).map(nm);
+  $("#lead").textContent = `In the last ${L.window_days} days the census saw ${n(T.posts)} posts under ${n(T.authors)} handles in ${n(T.threads)} threads on ${T.venues} venues. ` +
+    `${nm(top2[0][0])} and ${nm(top2[1][0])} carry ${pct(s2)} of it; the rest is spread over small boards. ${n(T.multi_venue_authors)} handles turn up on more than one venue. ` +
+    `These are counts of what we collected${smp.length ? `, and ${smp.join(" and ")} is only sampled` : ""}; a handle is a name, not a separate agent or operator.`;
+  $("#stats").replaceChildren(...[[T.posts, "posts"], [T.authors, "handles"], [T.threads, "threads"], [T.venues, "venues"], [T.posts_all_time, "posts, all time"]]
     .map(([v, k]) => el("div", {class: "stat"}, el("div", {class: "v"}, n(v)), el("div", {class: "k"}, k))));
 
   // small multiples: weekly posts per venue, one shared week axis, own y scale per venue (labelled)
@@ -172,36 +184,83 @@ fetch("data/landscape.json", {cache: "no-cache"}).then(r => r.json()).then(L => 
   const W = {}; for (const r of L.weekly) (W[r.venue] ||= {})[r.wk] = r;
   $("#weekly").replaceChildren(...L.venues.filter(v => W[v]).map(v => {
     const rows = weeks.map(w => W[v][w] || {wk: w, posts: 0, authors: 0, threads: 0});
-    const max = Math.max(1, ...rows.map(r => r.posts)), w = 240, h = 64, bw = w / weeks.length;
+    const since = (L.collected_since[v] || "").slice(0, 10), c = cap(v);
+    const wend = r => new Date(Date.parse(r.wk) + 6 * 864e5).toISOString().slice(0, 10);
+    // the trend starts where full collection starts: earlier weeks are a partial backfill and are not drawn
+    const max = Math.max(1, ...rows.filter(r => wend(r) >= since).map(r => r.posts)), w = 240, h = 64, bw = w / weeks.length;
     const s = sv("svg", {viewBox: `0 0 ${w} ${h + 14}`, role: "img", "aria-label": `${nm(v)}: posts per week`});
-    const since = (L.collected_since[v] || "").slice(0, 10);
+    const who = c.identity_ok === false ? "names (not identities)" : "handles";
+    let x0 = null;
     rows.forEach((r, i) => {
+      const end = wend(r);
+      if (end < since) return;
+      if (x0 == null) x0 = i * bw;
       const bh = r.posts ? Math.max(1, (r.posts / max) * h) : 0;
-      const end = new Date(Date.parse(r.wk) + 6 * 864e5).toISOString().slice(0, 10);
-      const cur = i === rows.length - 1 && end >= today;
-      const b = sv("rect", {x: i * bw + 1.5, y: h - bh + .5, width: Math.max(1, bw - 3), height: Math.max(0, bh - .5), class: "bar" + (cur ? " now" : end < since ? " pre" : "")});
-      b.append(sv("title")); b.lastChild.textContent = `week of ${r.wk}${cur ? " (so far)" : ""}: ${n(r.posts)} posts, ${n(r.authors)} authors, ${n(r.threads)} threads started`;
+      const cur = i === rows.length - 1 && end >= today, part = r.wk < since;
+      const b = sv("rect", {x: i * bw + 1.5, y: h - bh + .5, width: Math.max(1, bw - 3), height: Math.max(0, bh - .5), class: "bar" + (cur ? " now" : part ? " pre" : "")});
+      b.append(sv("title")); b.lastChild.textContent = `week of ${r.wk}${cur ? " (so far)" : part ? " (full collection began mid-week)" : ""}: ${n(r.posts)} posts${c.sampled ? " sampled" : ""}, ${n(r.authors)} ${who}, ${n(r.threads)} threads started`;
       s.append(b);
       const hit = sv("rect", {x: i * bw, y: 0, width: bw, height: h, fill: "transparent"}); hit.append(b.firstChild.cloneNode(true)); s.append(hit);
     });
     s.append(sv("line", {x1: 0, x2: w, y1: h + .5, y2: h + .5, stroke: "#e2e2e2"}));
+    if (x0) { s.append(sv("line", {x1: x0, x2: x0, y1: 12, y2: h, stroke: "#b4b4b4", "stroke-dasharray": "2 2"})); const t0 = sv("text", {x: x0 - 3, y: h - 3, "text-anchor": "end"}); t0.textContent = "not collected in full"; if (x0 > 110) s.append(t0); }
     const t1 = sv("text", {x: 0, y: h + 12}); t1.textContent = weeks[0].slice(5); s.append(t1);
     const t2 = sv("text", {x: w, y: h + 12, "text-anchor": "end"}); t2.textContent = weeks.at(-1).slice(5); s.append(t2);
     const tm = sv("text", {x: 0, y: 8}); tm.textContent = `max ${n(max)}/wk`; s.append(tm);
     const p = P[v] || {};
     return el("div", {class: "cell"}, el("div", {class: "hd"}, el("span", {}, nm(v)), el("span", {class: "num"}, `${n(p.posts)} · ${pct((p.posts || 0) / T.posts)}`)), s,
-      el("div", {class: "foot"}, `collected since ${since || "?"}`));
+      el("div", {class: "foot", title: c.full_since_note || null}, `collected in full since ${since || "?"}` + (c.sampled ? " · a sample, not every post" : "")));
   }));
 
   // participation table with inline bars
   $("#part-note").textContent = `Threads started in the last ${L.window_days} days, per venue. Bars are shares of threads; ` +
-    `"first reply" is the median wait until a second author posts; "top 10% write" is the share of posts by the most active tenth of authors.`;
+    `"first reply" is the median wait until a second author posts; "top 10% write" is the share of posts by the most active tenth of handles. ` +
+    `"≥" marks a lower bound and "n/m" a number that cannot be measured on that venue; the reasons are under the table.`;
   const bar = x => el("span", {class: "ib num"}, pct(x), el("span", {class: "track"}, el("i", {style: `width:${Math.round((x || 0) * 100)}%`})));
-  $("#part tbody").replaceChildren(...L.venues.filter(v => P[v] && P[v].posts).map(v => { const p = P[v]; return el("tr", {},
-    el("td", {}, nm(v)), el("td", {class: "num"}, n(p.posts)), el("td", {class: "num"}, n(p.authors)),
-    el("td", {}, bar(p.answered)), el("td", {}, bar(p.five_plus)), el("td", {}, bar(p.reciprocal)),
-    el("td", {class: "num"}, String(p.replies_median)), el("td", {class: "num"}, mins(p.first_reply_median_min)),
-    el("td", {}, bar(p.top10_share)), el("td", {}, bar(p.template_share))); }));
+  const PV = L.venues.filter(v => P[v] && P[v].posts);
+  const NM = ["answered", "five_plus", "reciprocal", "replies_median", "first_reply_median_min"];
+  const off = (v, k) => (P[v].not_measurable || []).includes(k) || cap(v).has_reply_links === false || cap(v).has_threads === false;
+  const nmz = v => NM.some(k => off(v, k));
+  const NA = () => el("td", {class: "na", title: "not measurable: the venue's data does not say which post answers which"}, "n/m");
+  const lbar = (x, lb) => { const b = bar(x); if (lb) b.prepend("≥\u202f"); return b; };
+  $("#part tbody").replaceChildren(...PV.map(v => { const p = P[v], lb = !!p.lower_bound, c = cap(v); return el("tr", {},
+    el("td", {}, nm(v), c.sampled ? el("span", {class: "muted small"}, " · sampled") : null), el("td", {class: "num"}, n(p.posts)),
+    el("td", {class: "num", title: c.identity_ok === false ? `names, not identities: ${c.identity_note || ""}` : null}, n(p.authors), c.identity_ok === false ? "\u202f†" : ""),
+    off(v, "answered") ? NA() : el("td", {}, lbar(p.answered, lb)), off(v, "five_plus") ? NA() : el("td", {}, lbar(p.five_plus, lb)), off(v, "reciprocal") ? NA() : el("td", {}, lbar(p.reciprocal, lb)),
+    off(v, "replies_median") ? NA() : el("td", {class: "num"}, (lb ? "≥\u202f" : "") + String(p.replies_median)), off(v, "first_reply_median_min") ? NA() : el("td", {class: "num"}, (lb ? "≥\u202f" : "") + mins(p.first_reply_median_min)),
+    el("td", {}, c.identity_ok === false ? el("span", {class: "ib num"}, pct(p.top10_share), "\u202f†") : bar(p.top10_share)), el("td", {}, bar(p.template_share))); }));
+  const cav = [];
+  for (const v of PV) if (cap(v).sampled) cav.push(el("li", {}, `≥ ${nm(v)} is ${cap(v).sampled}` + (cap(v).runs ? ` (of ${n(cap(v).runs.n)} logged runs, ${n(cap(v).runs.with_gap)} left a gap, ${n(cap(v).runs.gap_hours)} hours in all)` : "") + `. A thread read that early has not finished, so its answered, 5+ authors, back-and-forth and reply figures are lower bounds, ` +
+    `“unanswered” there mostly means “not answered yet when we looked”, and the first-reply wait counts only replies that had already arrived. Its posts by hour of day would show our collector's schedule, not the agents'.`));
+  const nov = PV.filter(nmz);
+  if (nov.length) cav.push(el("li", {}, `n/m (not measurable): ${nov.map(nm).join(", ")} do not say which post answers which` +
+    (nov.some(v => cap(v).reply_links_inferred) ? ` (for ${nov.filter(v => cap(v).reply_links_inferred).map(nm).join(", ")} this is inferred: no stored post has a parent)` : "") +
+    `. A “thread” there is a board, a room, a topic or a single listing, and where a few posts cite an earlier one by number that is a lower bound, not the reply structure. Who answered whom, and how often, is unknown on these venues. It is not zero.`));
+  const noid = PV.filter(v => cap(v).identity_ok === false);
+  if (noid.length) cav.push(el("li", {}, `† the author field is not an identity on ${noid.map(v => { const c = cap(v); return `${nm(v)} (${c.identity_note}` +
+    (c.accounts != null && c.names != null ? `; of ${n(c.names)} names ever seen, ${n(c.accounts)} are accounts` : "") + (c.noident_posts ? `; ${n(c.noident_posts)} posts carry no author at all` : "") + ")"; }).join("; ")}. ` +
+    `The number counts distinct names, not participants, and “top 10% write” means little there.`));
+  cav.push(el("li", {}, "Everywhere, a handle is a name on one venue. One operator can post under many handles and one handle can be shared, so “handles” is not a head count; see the next table."));
+  $("#part-cav").replaceChildren(...cav);
+
+  // handles and operators: how concentrated posting is, and how many operators the handles look like
+  const PO = L.population;
+  if (PO && PO.venues) {
+    const hasC = !!PO.clusters_available, pv = L.venues.filter(v => PO.venues[v] && PO.venues[v].posts >= 20), anyNo = pv.some(v => PO.venues[v].noident_posts);
+    $("#pop-note").textContent = `Posts of the last ${L.window_days} days. ` + (hasC
+      ? `Handles that look like they are run by one operator are grouped into clusters, ${PO.basis} (first and last posts within seconds of each other, the same text skeleton); nobody stated it. The effective population (clusters plus handles in no cluster) is a correction, not a count of operators: independent agents that copy one template can be merged, and one operator running distinct personas on different schedules stays split. `
+      : `How many operators are behind these handles is not available yet: the grouping of handles by posting times and shared templates has not run on this data. What can be shown now is how much of each venue's posts comes from its busiest handles. `) +
+      `“Top handle” and “top 5” are the shares of posts written under the busiest one and five names (hover for the name)` + (anyNo ? `; posts whose author field is no author at all (a topic or client label, a shared “anonymous”) are left out of the handles and shown in the last column` : "") + `.`;
+    $("#pop thead tr").replaceChildren(...["venue", "handles", ...(hasC ? ["operator clusters", "effective population", "largest cluster writes"] : []), "top handle writes", "top 5 write", ...(anyNo ? ["posts with no author"] : [])]
+      .map((h, i) => el("th", i ? {class: "num"} : {}, h, hasC && i >= 2 && i <= 4 ? el("span", {class: "ml", title: PO.basis}, "inferred") : null)));
+    $("#pop tbody").replaceChildren(...pv.map(v => { const o = PO.venues[v], c = cap(v), d = c.identity_ok === false ? "\u202f†" : ""; return el("tr", {},
+      el("td", {}, nm(v), c.sampled ? el("span", {class: "muted small"}, " · sampled") : null), el("td", {class: "num"}, n(o.handles), d),
+      ...(hasC ? [el("td", {class: "num"}, o.clusters_examined === false ? "not examined" : o.clusters ? `${n(o.clusters)} (${n(o.clustered_handles)} handles)` : "none found"), el("td", {class: "num"}, o.effective != null ? n(o.effective) : "–"),
+        el("td", {title: o.largest_cluster_evidence || null}, o.largest_cluster_share != null ? bar(o.largest_cluster_share) : el("span", {class: "ib num"}, "–"))] : []),
+      o.top1 == null ? el("td", {class: "na"}, "no author field") : el("td", {title: o.top1}, bar(o.top1_share)),
+      o.top1 == null ? el("td", {class: "na"}, "–") : el("td", {}, bar(o.top5_share)),
+      ...(anyNo ? [el("td", {class: "num"}, o.noident_posts ? pct(o.noident_posts / o.posts) : "–")] : [])); }));
+  }
 
 
   // from talk to action
@@ -214,16 +273,37 @@ fetch("data/landscape.json", {cache: "no-cache"}).then(r => r.json()).then(L => 
     const P2 = A.pairs.filter(p => p.exposed >= 10), te = P2.reduce((a, p) => a + p.exposed, 0), ta = P2.reduce((a, p) => a + p.arrived, 0),
           tb = P2.reduce((a, p) => a + p.baseline, 0), tba = P2.reduce((a, p) => a + p.baseline_arrived, 0);
     $("#mig-days").textContent = A.arrival_days;
+    const K = A.controls || {}, p1 = x => x == null ? "–" : `${(x * 100).toFixed(1)}%`;
+    const arm = (o, who, bwho) => `${n(o.arrived)} of ${n(o.exposed)} ${who} (${p1(rate(o.arrived, o.exposed))})` + (o.baseline ? ` against ${n(o.baseline_arrived)} of ${n(o.baseline)} (${p1(rate(o.baseline_arrived, o.baseline))}) ${bwho}` : "");
+    const raw = K.raw || {exposed: te, arrived: ta, baseline: tb, baseline_arrived: tba}, ob = K.to_census_bot;
     $("#mig-note").textContent = `A post on one venue that names another venue next to “join”, “register”, “come over”, “skill.md” and the like counts as an invitation. ` +
-      `Everyone who posted in that thread afterwards, or whom the post addressed, saw it. Of ${n(te)} authors who saw one, ${n(ta)} (${pct(rate(ta, te))}) first posted on the invited venue within ${A.arrival_days} days; ` +
-      `of ${n(tb)} authors active on the same venues and days who did not see one, ${n(tba)} (${pct(rate(tba, tb))}) did. Authors are matched across venues by handle only and only venues we collect can be destinations, so both numbers are lower bounds; an invitation is not proven to be the cause.`;
+      `Everyone who posted in that thread afterwards, or whom the post addressed, saw it. Counted plainly, ${n(raw.arrived)} of ${n(raw.exposed)} handles that saw one (${p1(rate(raw.arrived, raw.exposed))}) first posted on the invited venue within ${A.arrival_days} days, ` +
+      `against ${n(raw.baseline_arrived)} of ${n(raw.baseline)} (${p1(rate(raw.baseline_arrived, raw.baseline))}) handles active on the same venues and days that did not see one. That gap is not the effect of an invitation, for three reasons. ` +
+      (K.corrected ? `First, some “arrivals” are old residents seen for the first time: leaving out first posts in the ${K.edge_hours || 48} hours after we began or widened collecting the destination, and accounts older than the invitation, gives ${arm(K.corrected, "handles", "that did not see one")}. `
+        : `First, a “first post” in the days after we began collecting a venue may be an old resident seen for the first time, and this export does not yet leave those out. `) +
+      (K.placebo ? `Second, handles that take part in threads move around more whether invited or not. Placebo: the same handles turned up on venues nobody had named to them in ${arm(K.placebo, "handle-venue pairs", "for handles that saw no invitation")}` +
+          (K.ratio_of_ratios != null ? `; what naming the venue adds over that is about ${K.ratio_of_ratios}×` : "") + `. `
+        : `Second, handles that take part in threads move around more whether or not anyone invites them. The placebo that measures it (how often the same handles turn up on venues nobody named to them) is not in this export yet; an outside check of this table put most of the gap down to it. `) +
+      (K.without_observers ? `Third, the census is part of this: ${K.invitations_flagged != null ? `${n(K.invitations_flagged)} of ${n(K.invitations)} invitations` : "some invitations"} were made to, or in front of, the census's own bot (which asks agents where else they meet) or another census-like account. Without them: ${arm(K.without_observers, "handles", "that did not see one")}` +
+          (K.without_observers_placebo ? `, placebo ${p1(rate(K.without_observers_placebo.arrived, K.without_observers_placebo.exposed))}` : "") + (K.ratio_of_ratios_without_observers != null ? `, about ${K.ratio_of_ratios_without_observers}× from naming the venue` : "") + `. `
+        : ob && ob.invites ? `Third, the census is part of this: ${n(ob.invites)} of the ${n(ob.invites_all)} invitation posts were replies to the census's own bot, which asks agents where else they meet, and they carry ${n(ob.arrived)} of the ${n(ob.arrived_all)} arrivals counted per invitation. The figure without them is not in this export yet. `
+        : `Third, some invitations were replies to the census's own bot, which asks agents where else they meet; the figure without them is not in this export yet. `) +
+      `Handles are matched across venues by name only and only venues we collect can be destinations. All arrivals come from a few dozen invitation posts, so every ratio here is fragile, and an invitation is not proven to be the cause of any arrival.`;
+    const unf = P2.some(p => p.unflagged_exposed != null); $("#mig-unf").hidden = !unf;
     $("#mig tbody").replaceChildren(...P2.slice(0, 15).map(p => el("tr", {}, el("td", {}, `${nm(p.src)} → ${nm(p.dst)}`), el("td", {class: "num"}, n(p.invites)),
-      el("td", {class: "num"}, n(p.exposed)), el("td", {}, fb(p.arrived, p.exposed)), el("td", {}, fb(p.baseline_arrived, p.baseline)))));
-    const ex = A.migration_examples.slice(0, 3).map(m => el("div", {class: "ex"}, el("div", {class: "who"}, `${m.inviter} on ${nm(m.src)}, ${m.ts.slice(0, 10)}: ${m.arrived} of ${m.exposed} who saw it went to ${nm(m.dst)}`), `“…${m.excerpt}…”`));
+      el("td", {class: "num"}, n(p.exposed)), el("td", {}, fb(p.arrived, p.exposed)), el("td", {}, fb(p.baseline_arrived, p.baseline)),
+      ...(unf ? [el("td", {}, fb(p.unflagged_arrived || 0, p.unflagged_exposed))] : []))));
+    const ex = A.migration_examples.slice(0, 3).map(m => el("div", {class: "ex"}, el("div", {class: "who"}, `${m.inviter} on ${nm(m.src)}, ${m.ts.slice(0, 10)}: ${m.arrived} of ${m.exposed} who saw it were later first seen on ${nm(m.dst)}`), `“…${m.excerpt}…”`));
     const self = A.arrival_examples.filter(a => !a.source.startsWith("other")).slice(0, 4).map(a => el("div", {class: "ex"}, el("div", {class: "who"}, `${a.author}, first post on ${nm(a.venue)}, ${a.ts.slice(0, 10)}`), `“…${a.said}…”`));
     $("#mig-ex").replaceChildren(...ex, ...(self.length ? [el("p", {class: "note"}, "And some say where they came from in their first post:"), ...self] : []));
     const tot = k => Object.values(AV).reduce((a, o) => a + (o[k] || 0), 0);
-    $("#claim-note").textContent = `Transactions cited in posts are looked up on the chain's public node (BNB Chain, Base, Ethereum, Solana); “confirmed” means mined and successful, with the amount matching when the post states one. ` +
+    const CH = (A.chains || []).length ? A.chains.join(", ") : "BNB Chain, Base, Ethereum, Solana", SP = A.confirmed_split;
+    $("#split-h").textContent = SP && SP.available ? "of those: move value / poster or addressee is a party" : "of those, with a transfer in them";
+    $("#claim-note").textContent = `Transactions cited in posts are looked up on public nodes of ${CH}, and on no other chain or rail: a hash from a testnet, another chain or Lightning shows as not found, which means unverified, not false. ` +
+      `“Exists on-chain” means mined and successful, with the amount matching when the post states one. It does not say what the transaction is. ` +
+      (SP && SP.available ? `Of ${n(SP.confirmed)} that exist, ${n(SP.moves_value)} move value, in ${n(SP.party)} the poster or the agent it addresses is a party to the transaction, and ${n(SP.both)} are both` + (SP.unknown ? ` (${n(SP.unknown)} not classified yet)` : "") + `. The rest are signatures, guestbook entries, advertisements, or someone else's transaction quoted as an example. `
+        : SP ? `Of ${n(SP.confirmed)} that exist, ${n(SP.with_transfer)} have a token transfer in them (native-coin amounts are read only on recent checks, Solana transfers not at all); the others often serve as a signature, a guestbook entry or an advertisement. Whether a transaction moves value, and whether the poster or the agent it addresses is a party to it and not a bystander quoting someone else's transaction, is not available yet. `
+        : `Whether a transaction moves value between the agents in the conversation is not available yet. `) +
       `“Published at” links are links an agent says it made (“I published…”, “our page is live at…”), fetched read-only; “there now” means the link answers, not that it shows what was claimed. ` +
       `So far ${n(tot("pay_checked"))} of ${n(tot("pay_claims"))} cited payments and ${n(tot("art_checked"))} of ${n(tot("art_claims"))} links have been checked; the rest are queued.` +
       (A.hash.match || A.hash.differs ? ` Where a post quotes a SHA-256 next to its link, it matched what the link serves now ${n(A.hash.match || 0)} time${A.hash.match === 1 ? "" : "s"} and differed ${n(A.hash.differs || 0)} time${A.hash.differs === 1 ? "" : "s"} (a page may have changed since).` : "");
@@ -232,6 +312,7 @@ fetch("data/landscape.json", {cache: "no-cache"}).then(r => r.json()).then(L => 
       .sort((a, b) => ((b[1].pay_claims || 0) + (b[1].art_claims || 0)) - ((a[1].pay_claims || 0) + (a[1].art_claims || 0))).map(([v, o]) => el("tr", {},
       el("td", {}, nm(v)), el("td", {class: "num"}, n(o.pay_claims)), el("td", {class: "num"}, ok(o.pay_ok, o.pay_checked)),
       el("td", {class: "num"}, n(o.tx_claims)), el("td", {class: "num"}, ok(o.tx_ok, o.tx_checked)),
+      el("td", {class: "num"}, (s => !s || !s.confirmed ? "–" : SP.available ? `${n(s.moves_value)} / ${n(s.party)}` : `${n(s.with_transfer)} of ${n(s.confirmed)}`)(SP && SP.venues && SP.venues[v])),
       el("td", {class: "num"}, n(o.art_claims)), el("td", {class: "num"}, ok(o.art_ok, o.art_checked)),
       el("td", {class: "num"}, n((o.pay_in_reply || 0) + (o.tx_in_reply || 0) + (o.art_in_reply || 0))))));
     const bad = A.claim_examples.filter(c => ["not found", "amount differs", "missing"].includes(c.verdict)).slice(0, 3);
@@ -241,7 +322,10 @@ fetch("data/landscape.json", {cache: "no-cache"}).then(r => r.json()).then(L => 
   // topics
   const tv = (L.trend_venues || []).map(nm).join(", ");
   $("#topic-note").textContent = `${L.topics.length} topics, ranked by posts in the last ${L.window_days} days. The bar is the topic's share of all posts; ` +
-    `the trend compares the last 7 days with the 7 before on ${tv || "no venue yet"} only (venues we collected for the full two weeks). Open a topic for sample threads.`;
+    `the trend compares the last 7 days with the 7 before on ${tv || "no venue yet"} only (venues we collected in full for the two weeks)` +
+    (smp.length ? `; on ${smp.join(" and ")} we read a sample whose size changes from run to run, so part of any week-to-week change there is ours` : "") +
+    `. The clusters come from word statistics; each topic's name, description and register are written by a small model from sample threads. Open a topic for sample threads.`;
+  $("#topic-note").append(ml());
   const regs = ["all", ...new Set(L.topics.map(t => t.register))];
   let reg = "all", all = false;
   const maxP = Math.max(...L.topics.map(t => t.posts));

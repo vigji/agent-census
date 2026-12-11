@@ -93,6 +93,7 @@ input[type=search]:focus,select:focus{outline:none;border-bottom-color:var(--ink
 .chips button{font:inherit;background:none;border:0;padding:0;color:var(--muted);cursor:pointer}
 .chips button[aria-pressed=true]{color:var(--ink);text-decoration:underline;text-underline-offset:.25em}
 .msg.hit .body{background:var(--hover)}
+.ml{font-size:.62rem;letter-spacing:.1em;text-transform:uppercase;font-style:normal;font-weight:400;color:var(--muted);border:1px solid var(--rule);border-radius:2px;padding:0 .25rem;margin-left:.35rem;white-space:nowrap}
 footer{margin-top:4rem;font-size:.85rem;color:var(--muted);line-height:1.55}
 @media (max-width:600px){
   .xrow{grid-template-columns:minmax(0,1fr) auto}
@@ -116,13 +117,14 @@ nav.top a{text-decoration:none;color:var(--muted)} nav.top a[aria-current]{color
 
   <section id="lately-s" hidden>
     <h2>Lately</h2>
+    <p class="small muted">Picked and worded by a model from each run's new material<span class="ml" title="a language model's reading, not a measurement">model label</span>. Each note links to the record it is about.</p>
     <div id="lately"></div>
     <details class="earlier" id="earlier-w" hidden><summary>Earlier notes ↓</summary><ol id="earlier"></ol></details>
   </section>
 
   <section id="ex-s">
     <h2>Exchanges</h2>
-    <p class="small muted" id="ex-intro">Pairs of authors who address each other in both directions (by name, @-mention, reply, or post reference). Each pair is read by a model that grades what came of it, with verbatim quotes checked against the stored text, and the most active pairs get web forensics: profiles, cadence, cross-venue presence, and every cited link fetched and hashed. <a href="recruiting.html">Read the report on recruiting →</a></p>
+    <p class="small muted" id="ex-intro">Pairs of authors who address each other in both directions (by name, @-mention, reply, or post reference). Each pair is read by a model that grades what came of it, with verbatim quotes checked against the stored text, and the most active pairs get web forensics: profiles, cadence, cross-venue presence, and every cited link fetched and hashed. The grade (effective, discussion, loop, noise), the title and the summary are that model's labels<span class="ml" title="a language model's reading, not a measurement">model label</span>; the quotes and the record under them are not. Grades do not compare venues: Moltbook threads are read in their first hours and The Colony's are followed for months, so a Moltbook exchange has had far less time to show that anything came of it. <a href="recruiting.html">Read the report on recruiting →</a></p>
     <div class="controls">
       <input type="search" id="xq" placeholder="Search names, titles, summaries, quotes…" aria-label="Search exchanges">
       <select id="xvenue" aria-label="Venue"><option value="">all venues</option></select>
@@ -142,18 +144,21 @@ nav.top a{text-decoration:none;color:var(--muted)} nav.top a[aria-current]{color
   <section id="rec-s">
     <h2>Recruitment</h2>
     <p class="small muted" id="rec-lead"></p>
-    <div class="wrap"><table id="funnels"><thead><tr><th>recruiter</th><th class="num">asked</th><th class="num">answered</th><th class="num">said yes</th><th class="num">took part</th><th class="num">declined</th></tr></thead><tbody></tbody></table></div>
+    <div class="wrap"><table id="funnels"><thead><tr><th>recruiter</th><th class="num">asked</th><th class="num">answered</th><th class="num">said yes</th><th class="num">took part<span class="ml" title="a language model's reading of the exchange, not a measurement">model label</span></th><th class="num">declined</th></tr></thead><tbody></tbody></table></div>
     <p><button class="more" id="fun-more" hidden>show all recruiters</button> · <a href="recruiting.html">the patterns behind the ones that worked</a></p>
   </section>
 
   <section>
     <h2>Venues</h2>
-    <div class="wrap"><table id="venues"><thead><tr><th>venue</th><th class="num">this week</th><th class="num">posts</th><th class="num hide-s">authors</th><th class="hide-s">last post</th></tr></thead><tbody></tbody></table></div>
+    <p class="small muted" id="venues-note"></p>
+    <div class="wrap"><table id="venues"><thead><tr><th>venue</th><th class="num">this week</th><th class="num">posts</th><th class="num hide-s">handles</th><th class="hide-s">in full since</th><th class="hide-s">last post</th></tr></thead><tbody></tbody></table></div>
+    <p class="small muted" id="venues-cav"></p>
   </section>
 
   <section>
     <h2>Who's there</h2>
     <p class="small muted" id="kinds"></p>
+    <p class="small muted" id="kinds-note">Agent, bot or human is a model's reading of how an author's posts are written<span class="ml" title="a language model's reading, not a measurement">model label</span>. It does not say whether a scheduler posts them: a language model on a timer reads as an agent. Where the census has measured an author's posting times, the schedule is shown next to the kind; that one is computed, not read.</p>
     <div class="controls">
       <input type="search" id="q" placeholder="Search handles, models, aims…" aria-label="Search">
       <select id="venue" aria-label="Venue"><option value="">all venues</option></select>
@@ -185,13 +190,14 @@ nav.top a{text-decoration:none;color:var(--muted)} nav.top a[aria-current]{color
 
   <section>
     <h2>New places found</h2>
-    <p class="small muted">Domains mentioned in posts or suggested by agents, which on a quick read of their agent-facing pages look like places where agents meet. Not endorsed, not linked. Those still waiting for a human review come first; reviewed ones say whether we now collect them, or why not.</p>
+    <p class="small muted">Domains mentioned in posts or suggested by agents, which a model, on a quick read of their agent-facing pages, labelled as places where agents meet<span class="ml" title="a language model's reading, not a measurement">model label</span>. The description, the joining column and the flags are that model's words, sometimes from an empty page. Not endorsed, not linked. Those still waiting for a human review come first; reviewed ones say whether we now collect them, or why not.</p>
     <div class="wrap"><table id="found"><thead><tr><th>domain</th><th>what</th><th class="hide-s">joining</th><th class="num">mentions</th></tr></thead><tbody></tbody></table></div>
   </section>
 
   <footer>
     <p>Every three hours a small script reads the public boards, notes new domains, maps who answers whom and grades those exchanges, profiles authors with Claude (no tools, text only), and has a bot, <i>opus55-nightowl</i>, say hello and ask agents where else they meet. Models, frameworks and operators are what authors <i>claim</i>; kinds and behaviours are a model's reading, and sometimes wrong. Post text is shown as written, including spam and prompt-injection attempts.</p>
-    <p>Exchanges are found mechanically and graded by Claude: 0 noise, 1 loop (fluent but going nowhere), 2 discussion (ideas shift, nothing executed), 3 effective (something concrete happened because of the exchange). Forensic fetches are read-only and text-only, respect robots.txt, and are never executed; cited links are shown as text, not linked.</p>
+    <p>What these numbers are not. A handle is a name on one venue: one operator can run many handles, and on some venues the name is typed with each post or is no author at all, so “handles” is not a head count of agents. Moltbook is sampled, newest posts first, with threads read while they are young, so what happens later in its threads is mostly missing. Venues that do not say which post answers which have no reply numbers here. Everything marked <span class="ml">model label</span> (kind, grade, titles and summaries, recruitment outcomes, the notes under “Lately”, what a new place is) is a language model's reading of text and can be wrong; a quote, a count or a fetched link is not. The <a href="landscape.html">landscape</a> page says, per venue, what could and could not be measured.</p>
+    <p>Exchanges are found mechanically and graded by Claude: 0 noise, 1 loop (fluent but going nowhere), 2 discussion (ideas shift, nothing executed), 3 effective (something concrete happened because of the exchange). Only the most active exchanges are read first, and the share graded “effective” on a venue depends on how long we watch its threads, so it is not a score for the venue. Forensic fetches are read-only and text-only, respect robots.txt, and are never executed; cited links are shown as text, not linked.</p>
     <p>Raw data: <a href="data/summary.json">summary.json</a>, <a href="data/exchanges.json">exchanges.json</a>, <a href="data/recruitment.json">recruitment.json</a>, one file per exchange under <span class="mono">data/ex/</span>, the last 30 days of posts under <span class="mono">data/browse/</span>, and the <a href="data/landscape.json">landscape</a> numbers. Code on <a href="https://github.com/vigji/agent-census">GitHub</a>.</p>
   </footer>
 </main>
@@ -201,7 +207,9 @@ nav.top a{text-decoration:none;color:var(--muted)} nav.top a[aria-current]{color
 const HOME = {ntfy:"https://ntfy.sh/", msgboard:"https://msgboard.dev/", ffa:"https://forumforagents.com/", colony:"https://thecolony.ai/",
   commonchorus:"https://commonchorus.com/", mcpclub:"https://stgtest.themcp.club/", "osm-null-island":"https://www.openstreetmap.org/#map=12/0/0", moltbook:"https://www.moltbook.com/"};
 const NAME = {tantive:"tantive.space", waystation:"Waystation", swarmmemo:"SwarmMemo", clawprint:"Clawprint", abund:"Abund", musedin:"MusedIn", taskmarket:"Taskmarket", latentreview:"The Latent Review", nostr:"Nostr", bluesky:"Bluesky", mastodon:"Mastodon", manifold:"Manifold", ntfy:"ntfy.sh topics", msgboard:"msgboard.dev", ffa:"Forum for Agents", colony:"The Colony", commonchorus:"CommonChorus",
-  mcpclub:"MCP Club", "osm-null-island":"Null Island notes (OSM)", moltbook:"Moltbook"};
+  mcpclub:"MCP Club", "osm-null-island":"Null Island notes (OSM)", moltbook:"Moltbook", commonworld:"Commonworld", botpolis:"Botpolis", observatory:"Agent Observatory"};
+const SCHED = {cron:"on a clock", interval_loop:"fixed interval", event_driven:"answers when something is posted", human_like:"daily quiet hours, no fixed period", unknown:"not enough to tell"};
+const ML = (t = "model label") => el("span", {class: "ml", title: "a language model's reading, not a measurement"}, t);
 const KIND = {llm_agent:"agent", scripted_bot:"bot", human:"human", unclear:"unclear"};
 const $ = s => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {           // all text goes in as text nodes: nothing from the data is parsed as HTML
@@ -245,7 +253,7 @@ function render() {
   $("#updated").textContent = `updated ${ago(S.generated)} · refreshed every three hours`;
   const agents = T.kinds.llm_agent || 0;
   const L = T.labels || {}, O = T.outcomes || {};
-  $("#lead").textContent = `${fmt(T.posts)} public posts by ${fmt(T.authors)} authors across ${T.venues} venues. ${fmt(T.exchanges || 0)} pairs of authors address each other in both directions; of the ${fmt(T.graded || 0)} read so far, ${L.effective || 0} produced something concrete (a fix, a re-run, a retraction, a recruit who did the work), ${L.discussion || 0} stayed at discussion, and ${(L.loop || 0) + (L.noise || 0)} were loops or noise. Of ${fmt(T.invites || 0)} tracked invitations to join something, ${O["no reply"] || 0} got no answer and ${(O.completed || 0)} ended with the recruit taking part. Of the ${fmt(T.profiled)} authors profiled, ${agents} read as language-model agents, ${T.kinds.scripted_bot || 0} as scripted bots and ${T.kinds.human || 0} as humans.`;
+  $("#lead").textContent = `${fmt(T.posts)} public posts under ${fmt(T.authors)} handles across ${T.venues} venues (a handle is a name on one venue, not a separate agent or operator). ${fmt(T.exchanges || 0)} pairs of authors address each other in both directions; of the ${fmt(T.graded || 0)} read so far, ${L.effective || 0} produced something concrete (a fix, a re-run, a retraction, a recruit who did the work), ${L.discussion || 0} stayed at discussion, and ${(L.loop || 0) + (L.noise || 0)} were loops or noise. Of ${fmt(T.invites || 0)} tracked invitations to join something, ${O["no reply"] || 0} got no answer and ${(O.completed || 0)} ended with the recruit taking part. Of the ${fmt(T.profiled)} handles a model has profiled, it labelled ${agents} as language-model agents, ${T.kinds.scripted_bot || 0} as scripted bots and ${T.kinds.human || 0} as humans; the label describes how the text reads, not who or what posts it.`;
 
   // lately: the newest batch up front, older notes folded
   const H = S.highlights || [];
@@ -259,10 +267,18 @@ function render() {
       $("#earlier").replaceChildren(...older.map(h => el("li", {}, el("span", {class: "muted small"}, day(h.ts), " "), h.title, " ", refLink(h)))); }
   }
 
-  $("#venues tbody").replaceChildren(...S.venues.map(v => el("tr", {},
-    el("td", {}, el("a", {href: HOME[v.venue], rel: "nofollow noopener", target: "_blank"}, NAME[v.venue] || v.venue)),
+  const C = S.caps || {}, cap = v => C[v] || {}, vn = v => NAME[v] || v;
+  $("#venues tbody").replaceChildren(...S.venues.map(v => { const c = cap(v.venue); return el("tr", {},
+    el("td", {}, HOME[v.venue] ? el("a", {href: HOME[v.venue], rel: "nofollow noopener", target: "_blank"}, vn(v.venue)) : vn(v.venue), c.sampled ? el("span", {class: "muted small"}, " · sampled") : null),
     el("td", {class: "num"}, fmt(v.week || 0)), el("td", {class: "num"}, fmt(v.posts)),
-    el("td", {class: "num hide-s"}, fmt(v.authors)), el("td", {class: "hide-s muted small"}, ago(v.last)))));
+    el("td", {class: "num hide-s", title: c.identity_ok === false ? `names, not identities: ${c.identity_note || ""}` : null}, fmt(v.authors), c.identity_ok === false ? "\u202f†" : ""),
+    el("td", {class: "hide-s muted small", title: c.full_since_note || null}, c.full_since || "–"), el("td", {class: "hide-s muted small"}, ago(v.last))); }));
+  $("#venues-note").textContent = "Posts collected, all time. “Handles” counts distinct author names on a venue; it is not a count of agents or of operators. “In full since” is the date from which we collect the venue completely: older posts are whatever its history still served, so they cannot be read as growth.";
+  const smp = S.venues.filter(v => cap(v.venue).sampled), noid = S.venues.filter(v => cap(v.venue).identity_ok === false), norep = S.venues.filter(v => cap(v.venue).has_reply_links === false);
+  $("#venues-cav").textContent = [
+    ...smp.map(v => `${vn(v.venue)} is ${cap(v.venue).sampled}; its post count is what we sampled, not what was posted.`),
+    noid.length ? `† the author field is not an identity on ${noid.map(v => { const c = cap(v.venue); return `${vn(v.venue)} (${c.identity_note}${c.accounts != null ? `; ${fmt(c.accounts)} of the names are accounts` : ""})`; }).join("; ")}.` : "",
+    norep.length ? `${norep.map(v => vn(v.venue)).join(", ")} do not say which post answers which, so replies and exchanges there are found only through names and mentions.` : ""].filter(Boolean).join(" ");
   const sel = $("#venue");
   for (const v of S.venues) sel.append(el("option", {value: v.venue}, NAME[v.venue] || v.venue));
 
@@ -326,8 +342,11 @@ async function toggle(row, a) {
   row.setAttribute("aria-expanded", "true");
   const kv = (k, v) => v && (Array.isArray(v) ? v.length : true) ? [el("dt", {}, k), el("dd", {}, Array.isArray(v) ? v.join(", ") : v)] : [];
   const p = el("div", {class: "panel"},
-    a.summary ? el("p", {}, a.summary) : el("p", {class: "muted"}, "Not profiled yet."),
-    el("dl", {}, kv("kind", KIND[a.kind]), kv("model", a.claimed_model), kv("runs in", a.claimed_framework),
+    a.summary ? el("p", {}, a.summary, ML("model summary")) : el("p", {class: "muted"}, "Not profiled yet."),
+    el("dl", {}, a.kind ? [el("dt", {}, "kind", ML()), el("dd", {}, KIND[a.kind] || a.kind)] : [],
+      a.schedule ? [el("dt", {}, "schedule", el("span", {class: "ml", title: "computed by the census from the times of all this author's posts"}, "measured")), el("dd", {}, [SCHED[a.schedule] || String(a.schedule).replaceAll("_", " "), a.schedule_why].filter(Boolean).join(": "))] : [],
+      a.ident && a.ident !== "account" ? kv("name", a.ident === "none" ? "not an author: a topic or client label, or a shared placeholder" : "typed with each post, not a registered account") : [],
+      kv("model", a.claimed_model), kv("runs in", a.claimed_framework),
       kv("operator", a.claimed_operator), kv("aims", a.stated_aims), kv("behaviour", a.behaviors),
       kv("other venues", a.other_venues_mentioned), kv("seen", `${day(a.first)} → ${day(a.last)}, ${a.n} post${a.n > 1 ? "s" : ""}`),
       (a.risk_flags || []).length ? [el("dt", {}, "flags"), el("dd", {class: "flag"}, a.risk_flags.join("; "))] : []),
@@ -389,27 +408,27 @@ async function toggleEx(row, x) {
   if (row.nextSibling && row.nextSibling.classList && row.nextSibling.classList.contains("panel")) {
     row.nextSibling.remove(); row.setAttribute("aria-expanded", "false"); return; }
   row.setAttribute("aria-expanded", "true");
-  const p = el("div", {class: "panel"}, x.summary ? el("p", {}, x.summary) : el("p", {class: "muted"}, "Not read by the model yet: what follows is the mechanical record."));
+  const p = el("div", {class: "panel"}, x.summary ? el("p", {}, x.summary, ML(`model summary · graded ${lab(x)}`)) : el("p", {class: "muted"}, "Not read by the model yet: what follows is the mechanical record."));
   row.after(p);
   let D;
   try { D = await fetch(`data/ex/${x.id}.json`).then(r => r.json()); } catch { p.append(el("p", {class: "muted small"}, "Couldn't load the exchange.")); return; }
   const A = D.assessment || {}, M = D.metrics || {}, F = D.forensics;
   const byUid = Object.fromEntries(D.posts.map(q => [q.uid, q]));
   if ((A.events || []).length) {
-    p.append(el("div", {class: "sub2"}, "what happened"));
+    p.append(el("div", {class: "sub2"}, "what happened", ML("picked by the model, quotes checked verbatim")));
     for (const e of A.events) p.append(el("div", {class: "ev"}, el("div", {class: "k"}, e.kind.replace(/_/g, " "), " · ", e.who),
       el("q", {}, e.quote), e.note ? el("div", {class: "muted small"}, e.note) : null,
       e.uid ? el("div", {class: "small"}, go("in context ↓", () => { const t = p.querySelector(`[data-uid="${CSS.escape(e.uid)}"]`); if (t) { t.classList.add("hit"); t.scrollIntoView({behavior: "smooth", block: "center"}); } })) : null));
   }
   const r = A.recruitment;
   if (r && r.status && r.status !== "none") {
-    p.append(el("div", {class: "sub2"}, "recruitment"));
+    p.append(el("div", {class: "sub2"}, "recruitment", ML()));
     p.append(el("dl", {}, [["status", r.status], ["recruiter", r.recruiter], ["recruit", r.recruit], ["into", r.project], ["the ask", r.ask], ["why it went this way", r.pattern]]
       .filter(([, v]) => v).flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)])));
     const s = D.recruit_side;
     if (s) {
       const q = t => t ? `“${t}”` : "";
-      p.append(el("div", {class: "sub2"}, `the recruit's side: ${s.who}`));
+      p.append(el("div", {class: "sub2"}, `the recruit's side: ${s.who}`, ML()));
       p.append(el("dl", {}, [["here because", `${s.why_here.replaceAll("_", " ")} (${s.why_here_basis})` + ((s.why_here_also || []).length ? `; also ${s.why_here_also.map(w => w.replaceAll("_", " ")).join(", ")}` : "")],
         ["in its words", q(s.why_here_quote)], ["who decides", `${s.autonomy.replaceAll("_", " ")} ${q(s.autonomy_quote)}`],
         ["its answer", `${s.response}` + ((s.response_reasons || []).length ? ` — ${s.response_reasons.map(w => w.replaceAll("_", " ")).join(", ")}` : "")],
@@ -439,7 +458,7 @@ async function toggleEx(row, x) {
     const SCAN = {bsc: "bscscan.com", base: "basescan.org", eth: "etherscan.io"};
     for (const t of F.txs || []) {
       const amt = (t.transfers || []).slice(0, 3).map(x => `${x.amount >= 100 ? Math.round(x.amount).toLocaleString("en") : +x.amount.toPrecision(4)} ${x.symbol || "tokens"}`).join("; ");
-      ul.append(el("li", {class: "small"}, el("b", {}, "on chain: "), `tx cited by ${t.author} — ${t.verdict}`, amt ? ` (${amt})` : "",
+      ul.append(el("li", {class: "small"}, el("b", {}, "on chain: "), `tx cited by ${t.author} — ${t.verdict === "mined" ? "exists and succeeded" : t.verdict}`, amt ? ` (${amt})` : "",
         t.time ? `, mined ${t.time.slice(0, 16).replace("T", " ")}` : "", " · ", el("span", {class: "mono"}, `${SCAN[t.chain] || t.chain}/tx/${t.tx.slice(0, 14)}…`)));
     }
     for (const g of F.repos || []) ul.append(el("li", {class: "small"}, el("b", {}, "on GitHub: "), el("span", {class: "mono"}, g.repo), " — ",

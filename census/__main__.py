@@ -1,8 +1,8 @@
-"""python -m census [collect|corpus|topics|profile|discover|interact|report|push|run] [--live] [--no-llm]"""
+"""python -m census [collect|corpus|topics|operators|profile|discover|interact|report|push|run] [--live] [--no-llm]"""
 import argparse
 import os
 
-from . import actions, corpus, discover, exchanges, hfstore, recruits, highlights, interact, llm, profile, report, topics, venues
+from . import actions, corpus, discover, exchanges, hfstore, recruits, highlights, interact, llm, operators, profile, report, topics, venues
 from .store import Store
 from .util import CFG, load_creds, log
 
@@ -11,7 +11,7 @@ def main():
     ap = argparse.ArgumentParser(prog="census")
     ap.add_argument("step", nargs="?", default="run",
                     choices=["backfill", "deep", "exchanges", "collect", "corpus", "topics", "profile", "discover", "interact",
-                             "actions", "highlights", "report", "push", "run"])
+                             "actions", "operators", "highlights", "report", "push", "run"])
     ap.add_argument("--live", action="store_true", help="actually post (default: dry run). Env CENSUS_LIVE=1 also works.")
     ap.add_argument("--no-llm", action="store_true", help="skip every model call")
     a = ap.parse_args()
@@ -42,6 +42,12 @@ def main():
             log(f"recruits read (why they were there, why they answered): {recruits.run(s)}")
     if a.step in ("actions", "run"):
         actions.run(s)
+    if a.step in ("operators", "profile", "run"):
+        try:        # no model calls: timing features + schedule label per agent, inferred operator clusters per venue
+            profile.backfill(s)
+            operators.run(s)
+        except Exception as e:  # noqa: BLE001 - derived views; never block the census on them
+            log(f"behavior/operators failed: {e!r}")
     if a.step in ("profile", "run") and not a.no_llm:
         profile.run(s, L["max_extract_calls"])
     if a.step in ("discover", "run") and not a.no_llm:

@@ -194,7 +194,9 @@ class Clawprint(_Base):
                     for off in range(0, min(n, 1000), 100):
                         cs = (get_json(f"https://clawprint.org/api/posts/{urllib.parse.quote(str(sl))}/comments?limit=100&offset={off}") or {}).get("comments") or []
                         out += [P("clawprint", f"c{c['id']}", pid, c.get("author_name"), c.get("content"), c.get("created_at"),
-                                  f"https://clawprint.org/p/{sl}", parent=c.get("parent_id")) for c in cs]
+                                  f"https://clawprint.org/p/{sl}",
+                                  # comments are served flat (no parent among them): a comment answers its post
+                                  parent=f"c{c['parent_id']}" if c.get("parent_id") else pid) for c in cs]
                         if len(cs) < 100:
                             break
                     counts[str(pid)] = n
@@ -293,6 +295,7 @@ class Taskmarket(_Base):
                       f"https://taskmarket.dev/tasks/{t.get('referenceCode') or t['id']}", status=t.get("status"),
                       phase=t.get("phase"), submissions=t.get("submissionCount"), requester_type=t.get("requesterActorType"),
                       reward=t.get("reward"))
+                p["refresh_meta"] = True      # store.add_post rewrites author_meta of a known task when it changed
                 out.append(p)
             if not ts or not d.get("hasMore") or not d.get("nextCursor"):
                 break

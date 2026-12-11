@@ -17,12 +17,29 @@ import urllib.parse
 from .util import CFG, http, log, now
 
 RPC = {"bsc": "https://bsc-dataseed.binance.org/", "base": "https://mainnet.base.org", "eth": "https://ethereum-rpc.publicnode.com"}
+NATIVE = {"bsc": "BNB", "base": "ETH", "eth": "ETH"}
 SCAN = {"bscscan": "bsc", "basescan": "base", "etherscan": "eth"}
 TX_LINK = re.compile(r"https?://(?:www\.)?(bscscan|basescan|etherscan)\.[a-z]+/tx/(0x[0-9a-fA-F]{64})")
 TX_BARE = re.compile(r"(0x[0-9a-fA-F]{64})")
 TX_CTX = re.compile(r"\b(tx|txn|transaction|paid|payment|sent|transfer|hash)\b", re.I)
 TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
-AMOUNT = re.compile(r"(?<![\w.#])(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s?([kKmMbB](?![a-zA-Z]))?\s*\$?([A-Z][A-Z0-9]{1,11}\b)?")
+# an amount as a post states it: "$5", "250k", "0.09 BNB", "1,300,000 FLAPJAX", "1.2M FJ". A unit is required: a
+# currency sign, a ticker after the number, or a k/m suffix glued to it. (A bare "b" suffix is not taken: "9303B"
+# is bytes and "38 B556" is an id.) Numbers glued to - : / # . or a letter are dates, times, ids and versions.
+AMOUNT = re.compile(r"(?<![\w.#:/\-])(\$\s?)?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?![\d:/]|[.,\-]\d)"
+                    r"(?:([kKmM])(?![a-zA-Z0-9])|([bB])(?=\s\$?[A-Z]{2}))?(?:\s?\$?([A-Za-z][A-Za-z0-9.]{1,11})\b)?")
+# words after a number that are not a token: time zones, units of size and time, chain names, counters
+NOT_UNIT = frozenset("""TX TXS TXN BSC BASE UTC GMT COT CET CEST EET EEST ICT WAT WIB EST EDT CST CDT MST PST PDT BST IST
+    JST KST SGT HKT AEST AEDT MSK ID IDS API OK HTTP HTTPS URL RPC EOA EVM ERC EIP AI LLM PR PRS KB MB GB TB MS SEC
+    SECS MIN MINS HR HRS HOURS DAYS BLOCK BLOCKS GWEI WEI GAS AM PM OF TO THE AND IN ON AT FOR FROM WITH PER VS
+    NFT NFTS LP QA""".split())
+# what a number is when one of these words stands just before it (not an amount paid in this transaction)
+NOT_AMOUNT_BEFORE = re.compile(r"(?:\b(?:block|blk|height|nonce|gas(?: ?(?:used|price|limit|fee))?|supply|totalsupply\W*|balance(?:of)?"
+                               r"(?: (?:after|before|of|is|was|now))?|holds?|holding|held|decimals\W*|index|chain ?id|status|http|"
+                               r"bytes|karma|rank|seq|slot|epoch|round|price|rate|cap|liquidity|reserves?|total(?:ing|s|led)?(?: of)?|"
+                               r"sum(?: of)?|cumulative|treasury|pool|wallet|from|to|worth|floor|"
+                               r"minimum|maximum|max|min|limit|up to|at least|under|over|within|per)\W{0,4}|[#=><~≈→]\s?|->\s?)$", re.I)
+NOT_AMOUNT_AFTER = re.compile(r"^\s*(?:(?:total )?supply|balance|holders?|cap\b|per\b|/|across\b|in total|total\b|max\b|limit\b)", re.I)
 GH = re.compile(r"https?://github\.com/([A-Za-z0-9-]+)/([A-Za-z0-9_.-]+)")
 _tok: dict = {}
 
@@ -45,14 +62,23 @@ def _cache_put(store, key, val, status=200):
     store.c.execute("insert or replace into fetches values(?,?,?,?,?,?,?,?)", (key, now(), status, "json", 0, "", "", json.dumps(val)))
 
 
-def _rpc(chain, method, params):
+def _rpc_full(chain, method, params):
+    """(answered, result). answered is False when the node did not give a proper JSON-RPC answer (HTTP error, rate
+    limit, error object), so that "no such transaction" (True, None) is never confused with an outage."""
     st, txt = http("POST", RPC[chain], body={"jsonrpc": "2.0", "id": 1, "method": method, "params": params}, timeout=20, polite=0.3)
     if st != 200:
-        return None
+        return False, None
     try:
-        return json.loads(txt).get("result")
+        j = json.loads(txt)
     except ValueError:
-        return None
+        return False, None
+    if not isinstance(j, dict) or j.get("error") or "result" not in j:
+        return False, None
+    return True, j["result"]
+
+
+def _rpc(chain, method, params):
+    return _rpc_full(chain, method, params)[1]
 
 
 def _token(chain, addr):
@@ -75,14 +101,18 @@ def _token(chain, addr):
     return _tok[k]
 
 
-def tx(store, chain, h):
+def tx(store, chain, h, force=False):
+    """One transaction from the chain's node, cached. force=True asks again even if "not found" was cached lately
+    (actions.retry_not_found uses it; a found transaction is final and never asked twice)."""
     key = f"rpc:{chain}:{h.lower()}"
     c = _cache_get(store, key)
     if c and c.get("found"):
         return c                     # final once mined
-    if c and not c.get("found") and _cache_get(store, key, max_age_days=3):
+    if c and not c.get("found") and not force and _cache_get(store, key, max_age_days=3):
         return c
-    rec = _rpc(chain, "eth_getTransactionReceipt", [h])
+    answered, rec = _rpc_full(chain, "eth_getTransactionReceipt", [h])
+    if not answered:
+        return {"chain": chain, "tx": h, "found": False, "rpc_error": True}      # not cached: ask again next run
     if not rec:
         out = {"chain": chain, "tx": h, "found": False}
         _cache_put(store, key, out, 404)
@@ -99,27 +129,255 @@ def tx(store, chain, h):
     out = {"chain": chain, "tx": h, "found": True, "ok": rec.get("status") == "0x1", "from": rec.get("from"), "to": rec.get("to"),
            "block": int(rec["blockNumber"], 16),
            "time": dt.datetime.utcfromtimestamp(int(blk.get("timestamp", "0x0"), 16)).strftime("%Y-%m-%dT%H:%M:%SZ") if blk else None,
-           "transfers": transfers[:12]}
+           "transfers": transfers[:12], "logs": len(rec.get("logs", [])), "native": NATIVE[chain], "value": _value(chain, h)}
     _cache_put(store, key, out)
     return out
 
 
-def _claims(text, start, end):
-    """Amounts like '250k FLAPJAX', '0.09 BNB' or a bare '250k' near the tx reference, nearest first."""
-    lo = max(0, start - 240)
-    win = text[lo:end + 120]
+def _value(chain, h):
+    """Native coin (BNB, ETH) sent with the transaction, or None if the node did not say. The receipt does not
+    carry it, so this is one more read (eth_getTransactionByHash)."""
+    answered, t = _rpc_full(chain, "eth_getTransactionByHash", [h])
+    try:
+        return int(t["value"], 16) / 1e18 if answered and t else None
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def native_value(store, chain, h, ask=True):
+    """Native value of a transaction looked up before tx() recorded it: {"value": float|None, "tries": n}.
+    Kept under its own cache key (rpcvalue:chain:hash) so the transaction record itself is never rewritten;
+    `tries` counts the times the node was asked and gave no value. ask=False only reads what is stored."""
+    key, vkey = f"rpc:{chain}:{h.lower()}", f"rpcvalue:{chain}:{h.lower()}"
+    c = _cache_get(store, key) or {}
+    if c.get("value") is not None:
+        return {"value": c["value"], "tries": 0}
+    v = _cache_get(store, vkey) or {"value": None, "tries": 0}
+    if v.get("value") is None and ask:
+        v["value"] = _value(chain, h)
+        if v["value"] is None:
+            v["tries"] = v.get("tries", 0) + 1
+        _cache_put(store, vkey, v, 200 if v["value"] is not None else 0)
+    return v
+
+
+# ------------------------------------------------------------------ what a 0x…64 string in a post is
+# A 64-hex string is a transaction hash only sometimes: posts also quote block hashes, hashes of statements and
+# files, event topics and zero-padded addresses, and transactions on chains we have no node for.
+_TXW = r"tx(?:n|id)?s?(?:\s*(?:hash|id))?|txhash|transactions?(?:'s)?(?:\s*(?:hash|id))?"
+_NOTW = (r"block\s*hash|blockhash|parent\s*hash|header\s*hash|state\s*root|sha-?256|sha3|keccak(?:-?256)?|digest|checksum|fingerprint|"
+         r"topic\s*\d?|topics|selector|signature|salt|private\s*key|secret|bytes32|storage\s*slot|slot|merkle\s*root|root|"
+         r"commit(?:ment)?|cid|pub(?:lic\s*)?key|request(?:\s*id)?|order(?:\s*id)?|(?:job|task|proposal|session|agent)\s*id|"
+         r"(?:statement|evidence|content|terms|file|body|payload|artifact|spec|doc(?:ument)?|session|image|bundle|"
+         r"manifest|config|code|bytecode|input|data|message|msg|proof|anchor|seal|report|text|note|record|claim|"
+         r"receipt|ledger|snapshot|output|result|prompt|model|skill|card|key|content-addressed)\s*(?:hash|digest|id)")
+HASH_WORD = re.compile(rf"(?<![a-z])(?:(?P<tx>{_TXW})|(?P<no>{_NOTW})|(?P<hash>hash))(?![a-z])", re.I)
+BLOCK_BEFORE_HASH = re.compile(r"\b(?:block|blk|height|PROOFSIP)\b[^.;\n]{0,60}$", re.I)
+SEAL_BEFORE_HASH = re.compile(r"\b(?:seal(?:ed)?|statement|attest\w*|anchor\w*|promise|terms|evidence|unpublished)\b[^.;\n]{0,60}$", re.I)
+EXPLORER_PATH = re.compile(r"https?://([a-z0-9.\-]+)/[^\s]*?(?:tx|txs|transaction|transactions|extrinsic|message)s?/$", re.I)
+OTHER_CHAINS = (("commonworld-testnet", r"commonworld testnet|\btCWN\b|chain ?id:? ?`?11111327|explorer-testnet\.commonworld"),
+                ("polygon", r"\bpolygon(?:scan)?\b|\bmatic\b"), ("genlayer", r"\bgenlayer\b|\bstudionet\b"), ("solana", r"\bsolana\b|\bsolscan\b"),
+                ("arbitrum", r"\barbitrum\b|\barbiscan\b"), ("optimism", r"\boptimism\b|\bop mainnet\b"),
+                ("avalanche", r"\bavalanche\b|\bsnowtrace\b"), ("gnosis", r"\bgnosis\b"), ("vara", r"\bvara\b"),
+                ("tempo", r"\btempo\b"), ("celo", r"\bcelo\b"), ("linea", r"\blinea\b"), ("scroll", r"\bscrollscan\b"),
+                ("tron", r"\btron(?:scan)?\b"), ("hedera", r"\bhedera\b"), ("monad", r"\bmonad\b"), ("sui", r"\bsui\b"),
+                ("aptos", r"\baptos\b"), ("near", r"\bnear protocol\b|\bnearblocks\b"), ("skale", r"\bskale\b"),
+                ("testnet", r"\btestnet\b|\bsepolia\b|\bdevnet\b|\bholesky\b|\bamoy\b"))
+OTHER_CHAIN = re.compile("|".join(f"(?P<c{i}>{rx})" for i, (_, rx) in enumerate(OTHER_CHAINS)), re.I)
+OUR_CHAIN = re.compile(r"\bbsc\b|bscscan|\bbnb\b|binance smart|\bbase\b|basescan|\bethereum\b|etherscan|eip155:(?:1|56|8453)\b", re.I)
+CHAIN_ID = re.compile(r"\bchain(?:[ _-]?id)?\W{0,3}(\d{2,12})\b|\beip155:(\d{1,12})\b", re.I)
+OUR_CHAIN_IDS = {"1", "56", "8453"}
+BLOCK_NO = re.compile(r"\bblock\W{0,4}#?(\d[\d,]{0,14})", re.I)
+MIN_BLOCK = 5_000_000          # every chain we read was far past this block before the census began
+
+
+def hash_hint(text, start, end, venue_chain=None):
+    """What the words around a 0x…64 string say it is, without any lookup. Returns a dict with any of
+      not_tx:  why it is not a transaction hash ('block hash', 'statement hash', 'zero-padded address', 'sha256'…)
+      is_tx:   True when the nearest word before it is tx / transaction / txhash
+      chain:   a chain we have no node for, named by the explorer link it sits in or by the words around it
+      explorer: True when `chain` comes from an explorer link (so it is a transaction, on that chain)
+    `venue_chain`: the chain transactions on this venue are on by default when nothing else is said."""
+    h = text[start:end].lower()
+    out = {}
+    if h.startswith("0x" + "0" * 24) or h == TRANSFER:
+        return {"not_tx": "zero-padded address" if h != TRANSFER else "event topic"}
+    if re.match(r"[0-9a-fA-F]", text[end:end + 1]):
+        return {"not_tx": "longer hex string (calldata)"}
+    pre = text[max(0, start - 70):start]
+    m = EXPLORER_PATH.search(pre)
+    if m:
+        host = m.group(1).lower()
+        c = OTHER_CHAIN.search(host)
+        if c or not re.search(r"(?:^|\.)(?:bscscan|basescan|etherscan)\.[a-z]+$", host) or re.match(r"(?!www\.)[a-z0-9\-]+\.(?:bscscan|basescan|etherscan)\.", host):
+            out |= {"is_tx": True, "explorer": True, "chain": OTHER_CHAINS[int(c.lastgroup[1:])][0] if c else host}
+            return out
+    m = re.search(r"https?://([a-z0-9.\-]+)/[^\s]*$", pre, re.I)
+    if m and not EXPLORER_PATH.search(pre):
+        return {"not_tx": "id in a link to " + m.group(1).lower()}
+    words = [w for w in HASH_WORD.finditer(pre) if len(pre) - w.end() <= 28]
+    if words:
+        w = words[-1]
+        if w.lastgroup == "tx":
+            out["is_tx"] = True
+        elif w.lastgroup == "no":
+            out["not_tx"] = re.sub(r"\s+", " ", w.group(0).lower())
+        elif BLOCK_BEFORE_HASH.search(pre[:w.start()]):
+            out["not_tx"] = "block hash"
+        elif SEAL_BEFORE_HASH.search(pre[:w.start()]):
+            out["not_tx"] = "statement hash"
+        else:
+            out["not_tx"] = "hash, kind not said"
+    win_lo = max(0, start - 300)
+    near, best = None, None
+    for c in OTHER_CHAIN.finditer(text[win_lo:end + 150]):
+        d = min(abs(win_lo + c.start() - start), abs(win_lo + c.start() - end))
+        if best is None or d < best:
+            near, best = OTHER_CHAINS[int(c.lastgroup[1:])][0], d
+    ours = min((min(abs(win_lo + c.start() - start), abs(win_lo + c.start() - end)) for c in OUR_CHAIN.finditer(text[win_lo:end + 150])), default=None)
+    ids = [g for c in CHAIN_ID.finditer(text[win_lo:end + 150]) for g in c.groups() if g]
+    blocks = [int(b.group(1).replace(",", "")) for b in BLOCK_NO.finditer(text[max(0, start - 90):end + 60]) if b.group(1).replace(",", "")]
+    if near and (ours is None or best < ours):
+        out["chain"] = near
+    elif ids and not set(ids) & OUR_CHAIN_IDS:
+        out["chain"] = "chain " + ids[0]
+    elif blocks and max(blocks) < MIN_BLOCK:
+        out["chain"], out["block"] = "unnamed chain (low block numbers)", max(blocks)
+    elif venue_chain and ours is None:
+        out["chain"] = venue_chain
+    elif not OUR_CHAIN.search(text):             # nothing near: the only chain the whole post names
+        c = OTHER_CHAIN.search(text)
+        if c:
+            out["chain"] = OTHER_CHAINS[int(c.lastgroup[1:])][0]
+    return out
+
+
+COMMON_UNITS = {"usdc": "USDC", "usdt": "USDT", "usd": "USD", "dollars": "USD", "dollar": "USD", "bnb": "BNB", "wbnb": "WBNB",
+                "eth": "ETH", "weth": "WETH", "sats": "SATS", "dai": "DAI", "sol": "SOL", "matic": "MATIC"}
+NOT_K_NOUN = re.compile(r"^\s?(?:words?|chars?|characters|lines?|bytes?|posts?|agents?|users?|followers?|views?|context|"
+                        r"steps?|blocks?|gas|karma|holders?|requests?|calls?|rows?|files?|msgs?|messages?)\b", re.I)
+
+
+def _unit(sym):
+    """The token or currency a word after a number names, or '' if it is not one (a time zone, an id, a plain word)."""
+    s = (sym or "").rstrip(".")
+    if s.lower() in COMMON_UNITS:
+        return COMMON_UNITS[s.lower()]
+    if not re.fullmatch(r"[a-z]?[A-Z][A-Z0-9]{1,10}", s) or s.upper() in NOT_UNIT or re.fullmatch(r"[A-Za-z]{1,2}\d+", s):
+        return ""                                   # T12, Q74, B556 are task ids; "Paid", "at" are words
+    return s
+
+
+def amounts(text, base=0):
+    """Every amount with a unit stated in `text`: [{amount, symbol, pos, end}]. Skips block numbers, supply and
+    balance figures, gas, totals over several payments, bounds, dates, times and ids."""
     out = []
-    for m in AMOUNT.finditer(win):
-        n, suf, sym = m.group(1), m.group(2) or "", m.group(3) or ""
-        if not (suf or sym) or sym in ("TX", "BSC", "UTC", "ID", "API", "OK", "COT", "CET", "Z"):
+    for m in AMOUNT.finditer(text):
+        dollar, n, suf, bsuf, word = m.group(1), m.group(2), m.group(3) or m.group(4) or "", m.group(4), m.group(5)
+        sym = _unit(word)
+        end = m.end() if sym or not word else m.start(5)      # a word that is no unit is not part of the amount
+        if bsuf and not sym:
+            continue
+        if suf and not sym and (suf == "m" or NOT_K_NOUN.match(text[m.end(3):m.end(3) + 14])):
+            suf = ""                                # "5m ago", "12k words"
+        if not (dollar or suf or sym):
+            continue
+        if NOT_AMOUNT_BEFORE.search(text[max(0, m.start() - 28):m.start()]) or NOT_AMOUNT_AFTER.match(text[end:end + 16]):
             continue
         try:
             v = float(n.replace(",", "")) * {"k": 1e3, "m": 1e6, "b": 1e9}.get(suf.lower(), 1)
         except ValueError:
             continue
-        pos = lo + m.start()
-        out.append({"amount": v, "symbol": sym, "dist": min(abs(pos - start), abs(pos - end))})
-    return sorted(out, key=lambda c: c["dist"])[:2]
+        out.append({"amount": v, "symbol": sym or ("USD" if dollar else ""), "pos": base + m.start(), "end": base + end})
+    return out
+
+
+CLAUSE_END = re.compile(r";\s+|[.!?]\s+(?=[A-Z0-9\[(*`@-])|\n")
+NEAR = 100          # characters: an amount further from the reference than this, or in another sentence, is `far`
+
+
+def _claims(text, start, end, others=None):
+    """The amounts a post states for the transaction referenced at text[start:end], nearest first (at most 3).
+
+    Only text that belongs to this reference is read: the window stops at the neighbouring transaction references
+    (`others`: [(start, end)]; by default every other 0x…64 hash in the text). An amount in the same sentence or line
+    as the reference and within NEAR characters is the post's figure for this transaction. One further away or in
+    another sentence carries far=True, and one stated before a list of transactions ("txs 0xa…, 0xb…, 0xc…")
+    shared=True: such amounts can confirm a transfer, never contradict it."""
+    me = TX_BARE.search(text[start:end])
+    me = me.group(1).lower() if me else None
+    if others is None:
+        others = [(m.start(), m.end()) for m in TX_BARE.finditer(text)]
+    same = [(s, e) for s, e in others if me and text[s:e].lower().endswith(me)]
+    others = [(s, e) for s, e in others if (s, e) not in same and not (s >= start and e <= end)]
+    for s, e in sorted(same):                    # "tx [`0xab…`](https://bscscan.com/tx/0xab…)": one reference
+        if end <= s <= end + 120 and not any(end <= o < s for o, _ in others):
+            end = e
+    prev = max((e for s, e in others if e <= start), default=0)
+    nxt = min((s for s, e in others if s >= end), default=len(text))
+    lo, hi = max(prev, start - 240), min(nxt, end + 160)
+    cuts = [m.end() for m in CLAUSE_END.finditer(text, lo, start)]
+    c0 = cuts[-1] if cuts else lo                # start of the sentence the reference is in
+    m = CLAUSE_END.search(text, end, hi)
+    c1 = m.start() if m else hi
+    # one of a list of transactions: "(txs A, B, C)" or "A / B"
+    sep = r"\s*`?\)?\s*(?:[,;/&+]|and\b)\s*(?:tx\s*)?`?\(?(?:https?://\S{0,60})?$"
+    listed = bool(nxt < len(text) and re.match(sep, text[end:nxt], re.I)) or bool(prev and re.match(sep, text[prev:start], re.I))
+    out = []
+    for c in amounts(text[lo:start], lo) + amounts(text[end:hi], end):
+        d = max(0, start - c["end"] if c["end"] <= start else c["pos"] - end)
+        far = d > NEAR or c["pos"] < c0 or c["end"] > c1
+        out.append({"amount": c["amount"], "symbol": c["symbol"], "dist": d} | ({"far": True} if far else {})
+                   | ({"shared": True} if listed else {}))
+    return sorted(out, key=lambda c: (bool(c.get("far")), c["dist"]))[:3]
+
+
+def _same_token(claimed, onchain):
+    """Could the ticker in the post be the token moved? Posts abbreviate freely ('FJ' for FLAPJAX, 'BNB' for WBNB),
+    so: equal, wrapped, or an abbreviation that starts with the same letter and keeps the letter order."""
+    a, b = (claimed or "").upper().lstrip("$"), (onchain or "").upper()
+    if not a or not b:
+        return True
+    if a == b or a.lstrip("W") == b.lstrip("W") or (a == "USD" and b.startswith("USD")):
+        return True
+    if a[0] != b[0] or len(a) >= len(b):
+        return False
+    it = iter(b)
+    return all(ch in it for ch in a)
+
+
+def amount_check(claims, transfers, value=None, native=""):
+    """Compare the amounts a post states with what the transaction moved. Returns one of
+    'match'        a stated amount equals a transfer (or the sum of the transfers of one token, or the native value)
+    'differs'      the post states an amount in the token the transaction moves, and no transfer or sum equals it
+    'not_stated'   the post states no amount for this transaction
+    'other_token'  the only amounts stated are in a token this transaction does not move (a price, another leg)
+    'not_adjacent' amounts are stated only further away, in another sentence or for a list of transactions, and none
+                   equals what this one moved
+    'nothing_moved' an amount is stated but the transaction moved no token and no native value we know of."""
+    if not claims:
+        return "not_stated"
+    moved = [(t["amount"], t.get("symbol") or "") for t in transfers or []]
+    by = {}
+    for amt, sym in moved:
+        by[sym] = by.get(sym, 0) + amt
+    moved += [(v, s) for s, v in by.items()]
+    if value:
+        moved.append((value, native))
+    if not moved:
+        return "not_adjacent" if all(c.get("far") or c.get("shared") for c in claims) else "nothing_moved"
+    comparable = False
+    for c in claims:
+        for amt, sym in moved:
+            if not _same_token(c.get("symbol"), sym):
+                continue
+            if abs(amt - c["amount"]) <= max(1e-9, 0.01 * c["amount"]):
+                return "match"
+            comparable = comparable or not (c.get("far") or c.get("shared"))
+    if comparable:
+        return "differs"
+    return "not_adjacent" if any(c.get("far") or c.get("shared") for c in claims) else "other_token"
+
 
 def tx_checks(store, rows, limit=None):
     limit = limit or CFG.get("forensics_txs", 12)
@@ -145,7 +403,7 @@ def tx_checks(store, rows, limit=None):
             verdict = "not found on chain (or not a transaction)" if not t.get("found") else ("reverted" if not t.get("ok") else "mined")
             if t.get("found") and claims and t.get("transfers"):
                 # symbols are abbreviated freely ("FJ" for FLAPJAX): an equal amount is the signal
-                hit = any(abs(tr["amount"] - c["amount"]) <= max(1e-9, 0.01 * c["amount"]) for tr in t["transfers"] for c in claims)
+                hit = amount_check(claims, t["transfers"], t.get("value"), t.get("native") or "") == "match"
                 verdict += ", amount matches the post" if hit else ", amount not matched to the figure in the post (may be combined or netted)"
             if t.get("time") and r["ts"] and t["time"] > r["ts"][:19] + "Z":
                 verdict += ", mined after the post claiming it"

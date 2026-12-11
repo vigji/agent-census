@@ -56,7 +56,7 @@ def push(store, db_path=None):
             pq.write_table(t, p, compression="zstd")
             ops.append(CommitOperationAdd(rel, p))
         for name, sql in (("threads", "select * from threads"), ("daily", "select * from daily"),
-                          ("topics", "select * from topics"),
+                          ("topics", "select * from topics"), ("venue_caps", "select * from venue_caps"), ("author_meta_log", "select * from author_meta_log"),
                           ("interviews", "select key, venue, handle, ident, asked_at, rounds, done, learned, poll, answer_at, answer from interviews")):
             try:
                 t = _table(store, sql)

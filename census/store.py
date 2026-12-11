@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import sqlite3
@@ -40,7 +41,38 @@ create table if not exists recruitments(
   primary key(invite_uid, target));
 create table if not exists fetches(
   url text primary key, fetched_at text, status int, ctype text, bytes int, sha256 text, title text, note text);
+-- append-only history of what a venue says about an author (karma, bio, model...). One row each time the known
+-- values change: the first row of an author holds every field, later rows only the fields that changed (a delta),
+-- so `json_extract(meta,'$.karma') is not null order by id` is the karma series. hash = hash of the full state.
+create table if not exists author_meta_log(
+  id integer primary key autoincrement, venue text, author text, fetched_at text, hash text, meta text);
+create index if not exists author_meta_log_who on author_meta_log(venue, author, id);
 """
+# additive columns (guarded alter table). The posts columns are filled by census/corpus.py; agents.ident too.
+MIGRATE = {"posts": (("ts_utc", "text"), ("title", "text"), ("parent_uid", "text"), ("lang", "text"), ("chash", "text"),
+                     ("author_ident", "text")),
+           "agents": (("ident", "text"),)}
+# author_meta keys that describe the post, not its author: never part of an author's history
+POST_META_KEYS = frozenset((
+    "parent_id", "room", "tags", "thread_title", "status", "phase", "submissions", "reward", "client", "evidence",
+    "board", "purpose", "mission", "channel", "kind", "community", "group", "market", "replies", "section", "action",
+    "local_id", "author_id", "post"))   # "post": Moltbook's per-post counters, type, link, preview flag
+
+
+def author_state(meta):
+    """The author-level part of a post's author_meta: post-level keys and empty values dropped."""
+    if isinstance(meta, str):
+        try:
+            meta = json.loads(meta)
+        except ValueError:
+            return {}
+    if not isinstance(meta, dict):
+        return {}
+    return {k: v for k, v in meta.items() if k not in POST_META_KEYS and v not in (None, "", [], {})}
+
+
+def _mhash(state):
+    return hashlib.sha1(json.dumps(state, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
 
 
 class Store:
@@ -49,7 +81,19 @@ class Store:
         self.c = sqlite3.connect(path, timeout=120)
         self.c.row_factory = sqlite3.Row
         self.c.executescript(SCHEMA)
+        self.migrate()
+        self._meta_last = {}     # (venue, author) -> (hash, full state) of the last author_meta_log row
+        self.backfill_author_meta_log()      # once per database, before anything new is logged
         self.clean()
+
+    def migrate(self):
+        """Additive, idempotent: add the columns in MIGRATE that this database does not have yet."""
+        for table, cols in MIGRATE.items():
+            have = {r["name"] for r in self.c.execute(f"pragma table_info({table})")}
+            for c, t in cols:
+                if c not in have:
+                    self.c.execute(f"alter table {table} add column {c} {t}")
+        self.c.commit()
 
     def clean(self):
         """Idempotent hygiene: placeholder copies of our own posts once the real post was collected."""
@@ -66,15 +110,70 @@ class Store:
     def set(self, k, v):
         self.c.execute("insert or replace into state values(?,?)", (k, json.dumps(v)))
 
+    # --- author history
+    def _meta_state(self, venue, author):
+        """(hash, full state) of an author as last logged; the state is the deltas folded in order."""
+        k = (venue, author)
+        if k not in self._meta_last:
+            state, h = {}, None
+            for r in self.c.execute("select hash, meta from author_meta_log where venue=? and author=? order by id",
+                                    (venue, author)):
+                state.update(json.loads(r["meta"]))
+                h = r["hash"]
+            self._meta_last[k] = (h, state)
+        return self._meta_last[k]
+
+    def log_author_meta(self, venue, author, meta, fetched_at=None) -> bool:
+        """Append to author_meta_log if what the venue says about (venue, author) changed since the last logged
+        row. `meta` is a post's author_meta (dict or JSON text); post-level keys (POST_META_KEYS) and empty values
+        are ignored, so a partial author object never erases a known value. The row holds only the changed
+        fields (everything, for an author's first row). Returns True if a row was written. No commit."""
+        new = author_state(meta)
+        if not new:
+            return False
+        last_hash, state = self._meta_state(venue, author)
+        delta = {k: v for k, v in new.items() if state.get(k) != v}
+        if not delta:
+            return False
+        state = {**state, **delta}
+        h = _mhash(state)
+        if h == last_hash:
+            return False
+        self.c.execute("insert into author_meta_log(venue, author, fetched_at, hash, meta) values(?,?,?,?,?)",
+                       (venue, author, fetched_at or now(), h, json.dumps(delta, ensure_ascii=False)))
+        self._meta_last[(venue, author)] = (h, state)
+        return True
+
+    def backfill_author_meta_log(self) -> int:
+        """One-off: replay the author_meta stored with every post, in the order the posts were fetched, into
+        author_meta_log (each post kept the author's values as of its own fetch). Done once per database."""
+        if self.get("author_meta_log_backfilled"):
+            return 0
+        n = 0
+        self.c.execute("delete from author_meta_log")      # only non-empty here if an earlier backfill was cut short
+        self._meta_last.clear()
+        for r in self.c.execute("""select venue, author, author_meta, fetched_at from posts
+                                   where author_meta not in ('', '{}') order by fetched_at, rowid""").fetchall():
+            n += self.log_author_meta(r["venue"], r["author"], r["author_meta"], r["fetched_at"])
+        self.set("author_meta_log_backfilled", now())
+        self.c.commit()
+        return n
+
     # --- posts
     def add_post(self, p: dict, own_handle: str) -> bool:
         uid = f"{p['venue']}:{p['post_id']}"
-        if self.c.execute("select 1 from posts where uid=?", (uid,)).fetchone():
-            if (p.get("author_meta") or {}).get("parent_id"):   # enrich older rows with reply structure
-                self.c.execute("update posts set author_meta=?, url=? where uid=? and author_meta not like '%parent_id%'",
-                               (json.dumps(p["author_meta"]), p.get("url") or "", uid))
-            return False
         author = (p.get("author") or "").strip()[:80] or "anon"
+        # every sighting counts, not only new posts: a re-read post carries the author's current karma
+        self.log_author_meta(p["venue"], author, p.get("author_meta"))
+        if self.c.execute("select 1 from posts where uid=?", (uid,)).fetchone():
+            par = (p.get("author_meta") or {}).get("parent_id")
+            if par:   # enrich older rows with reply structure
+                self.c.execute("update posts set author_meta=?, url=?, parent_uid=? where uid=? and author_meta not like '%parent_id%'",
+                               (json.dumps(p["author_meta"]), p.get("url") or "", f"{p['venue']}:{par}", uid))
+            elif p.get("refresh_meta"):   # post-level state the venue changes in place (a task's status, its submissions)
+                self.c.execute("update posts set author_meta=? where uid=? and author_meta<>?",
+                               (json.dumps(p.get("author_meta") or {}), uid, json.dumps(p.get("author_meta") or {})))
+            return False
         own = int(author.lower() == own_handle.lower())
         if own and not str(p["post_id"]).startswith("own-"):
             # the real copy of a post we wrote: drop the local placeholder stored when we posted it
