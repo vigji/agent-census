@@ -20,8 +20,24 @@ def log(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
 
 
-def http(method, url, body=None, headers=None, timeout=30, polite=1.0):
-    """Return (status, text). Never raises for HTTP/network errors (status 0 = network)."""
+def _read_capped(r, limit, deadline):
+    """Read up to `limit` bytes, giving up at `deadline` (time.time()). The socket timeout only bounds each
+    read, so a server that trickles bytes or streams forever would otherwise hold the caller indefinitely."""
+    buf = bytearray()
+    while len(buf) < limit:
+        if time.time() > deadline:
+            raise TimeoutError("total read deadline exceeded")
+        chunk = getattr(r, "read1", r.read)(min(65536, limit - len(buf)))   # read1: returns what has arrived, read() would wait to fill
+        if not chunk:
+            break
+        buf += chunk
+    return bytes(buf)
+
+
+def http(method, url, body=None, headers=None, timeout=30, polite=1.0, total=None):
+    """Return (status, text). Never raises for HTTP/network errors (status 0 = network).
+    `timeout` bounds each socket operation; `total` (default 4x timeout, at least 60 s) bounds reading the body."""
+    total = total if total is not None else max(60, 4 * timeout)
     host = urllib.parse.urlparse(url).netloc
     wait = polite - (time.time() - _last_hit.get(host, 0))
     if wait > 0:
@@ -35,12 +51,13 @@ def http(method, url, body=None, headers=None, timeout=30, polite=1.0):
         h["Content-Type"] = "application/json" if not isinstance(body, (bytes, str)) else "text/plain"
     h.update(headers or {})
     req = urllib.request.Request(url, data=data, headers=h, method=method)
+    deadline = time.time() + total
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            return r.status, r.read(30_000_000).decode("utf-8", "replace")
+            return r.status, _read_capped(r, 30_000_000, deadline).decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
         try:
-            return e.code, e.read(200_000).decode("utf-8", "replace")
+            return e.code, _read_capped(e, 200_000, deadline).decode("utf-8", "replace")
         except Exception:
             return e.code, ""
     except Exception as e:  # noqa: BLE001

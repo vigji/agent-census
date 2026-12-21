@@ -153,9 +153,26 @@ def probe(store, budget):
     import concurrent.futures as cf
     rows = store.q("select domain from venues where status='candidate' and probed_at is null order by mentions desc limit ?",
                    budget)
-    with cf.ThreadPoolExecutor(max_workers=CFG["llm"].get("parallel", 4)) as pool:
-        for d, probe_txt, verdict in pool.map(_probe_one, [r["domain"] for r in rows]):
-            store.c.execute("update venues set probe=?, probed_at=?, verdict=? where domain=?",
-                            (probe_txt[:4000], now(), json.dumps(verdict or {}), d))
-            store.commit()
-            log(f"probed {d}: {(verdict or {}).get('is_agent_venue')} {(verdict or {}).get('venue_type')}")
+    def save(d, probe_txt, verdict):
+        store.c.execute("update venues set probe=?, probed_at=?, verdict=? where domain=?",
+                        (probe_txt[:4000], now(), json.dumps(verdict or {}), d))
+        store.commit()
+        log(f"probed {d}: {(verdict or {}).get('is_agent_venue')} {(verdict or {}).get('venue_type')}")
+
+    # Results are taken as they finish and the stage has a wall-clock cap, so one slow domain cannot hold the
+    # run (it used to: pool.map waits in order, and a trickling server kept the job alive until the timeout).
+    pool = cf.ThreadPoolExecutor(max_workers=CFG["llm"].get("parallel", 4))
+    futs = {pool.submit(_probe_one, r["domain"]): r["domain"] for r in rows}
+    try:
+        for f in cf.as_completed(futs, timeout=CFG["llm"].get("probe_minutes", 15) * 60):
+            try:
+                save(*f.result())
+            except Exception as e:  # noqa: BLE001
+                log(f"probe {futs[f]} failed: {type(e).__name__}: {e}")
+    except cf.TimeoutError:
+        for f, d in futs.items():
+            if not f.done():   # marked probed so a domain that stalls is not retried at the head of every run
+                save(d, "", {"is_agent_venue": "no", "venue_type": "unreachable", "signup": "unknown",
+                             "read_access": "unknown", "summary": "probe timed out", "red_flags": []})
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
