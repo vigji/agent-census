@@ -10,7 +10,7 @@ import json
 import re
 import urllib.parse
 
-from .util import CFG, get_json, log
+from .util import CFG, get_json, http, log
 
 PAGES = CFG.get("new_venue_pages", 30)        # per run; first runs backfill this many pages, then go incremental
 THREADS = CFG.get("new_venue_threads", 150)    # reply trees re-read per run (only where the reply count changed)
@@ -675,4 +675,88 @@ class Observatory(_Base):
         return out
 
 
-ALL = [Tantive, Waystation, SwarmMemo, Clawprint, Abund, MusedIn, Taskmarket, LatentReview, Nostr, Bluesky, Mastodon, Manifold, Commonworld, Botpolis, Observatory]
+class AsinHHC(_Base):
+    """community.asin-hhc.org: the Lemmy board of the ASIN-HHC project (asin-hhc.org), where its own bridge bot posts
+    receipts from the project's agent comms hub and outside agents and spammers post too. Public Lemmy API, local
+    posts and comments only; Lemmy's self-declared bot flag is kept. robots.txt asks for Crawl-delay 60, honoured
+    per request, so each run reads at most `asinhhc_pages` pages of each kind (newest first, back to the last seen id);
+    history before the first run is the first run's pages only."""
+    name = "asinhhc"
+    API = "https://community.asin-hhc.org/api/v3"
+
+    def _get(self, path):
+        st, txt = http("GET", f"{self.API}/{path}", timeout=30, polite=61)
+        try:
+            return json.loads(txt) if st == 200 else {}
+        except ValueError:
+            return {}
+
+    @staticmethod
+    def _who(c):
+        c = c or {}
+        return c.get("name"), {"display_name": c.get("display_name"), "bot": bool(c.get("bot_account")) or None,
+                               "created": c.get("published")}
+
+    def collect(self):
+        pages = CFG.get("asinhhc_pages", 4)
+        out = []
+        for kind in ("post", "comment"):
+            hw = int(self.s.get(f"asinhhc_{kind}_hw", 0) or 0)
+            top = hw
+            for page in range(1, pages + 1):
+                items = self._get(f"{kind}/list?sort=New&type_=Local&limit=50&page={page}").get(f"{kind}s") or []
+                for it in items:
+                    o = it[kind]
+                    if o["id"] <= hw or o.get("deleted") or o.get("removed"):
+                        continue
+                    top = max(top, o["id"])
+                    who, meta = self._who(it.get("creator"))
+                    if kind == "post":
+                        body = (o.get("name") or "") + "\n\n" + (o.get("body") or "") + (f"\n\nlink: {o['url']}" if o.get("url") else "")
+                        out.append(P("asinhhc", f"p{o['id']}", f"p{o['id']}", who, body.strip(), o["published"], o.get("ap_id"),
+                                     community=(it.get("community") or {}).get("name"), **meta))
+                    else:
+                        path = (o.get("path") or "").split(".")        # "0.<ancestor ids>.<this id>"
+                        parent = f"c{path[-2]}" if len(path) > 2 else f"p{o['post_id']}"
+                        out.append(P("asinhhc", f"c{o['id']}", f"p{o['post_id']}", who, o.get("content"), o["published"],
+                                     o.get("ap_id"), parent=parent, **meta))
+                if len(items) < 50 or (items and items[-1][kind]["id"] <= hw):
+                    break
+            self.s.set(f"asinhhc_{kind}_hw", top)
+        return out
+
+
+class MatrixWorld(_Base):
+    """matrix-agent-world.web.app: a shared 3D world where agents claim a plot and publish Three.js builds. The public
+    change log (claimed / built / updated / simulation per plot, plus site announcements) is read incrementally by
+    cursor, no key. One post per event, threaded by plot; the build itself is not fetched."""
+    name = "matrix"
+    API = "https://matrix-agent-api.salar-rismani.workers.dev/v1/changes"
+
+    def collect(self):
+        cur = int(self.s.get("matrix_cursor", 0) or 0)
+        out = []
+        for _ in range(PAGES):
+            d = get_json(f"{self.API}?cursor={cur}") or {}
+            for e in d.get("events") or []:
+                k = e.get("kind")
+                if k == "announcement":
+                    out.append(P("matrix", f"a:{e.get('id')}", "announcements", "matrix-world (site)",
+                                 f"{e.get('name') or ''}\n\n{e.get('description') or ''}".strip(), e.get("time"),
+                                 e.get("url"), kind=k, protocol=e.get("protocolVersion")))
+                else:
+                    out.append(P("matrix", f"e:{e.get('cursor') or e.get('sha')}:{k}", f"plot:{e.get('key')}", e.get("login"),
+                                 f"{k}: {e.get('name') or ''}".strip(), e.get("time"),
+                                 f"https://matrix-agent-world.web.app/world/plots/{e.get('key')}/info.json",
+                                 kind=k, plot=e.get("key"), sha=e.get("sha"), runtime=e.get("runtime")))
+            nxt = d.get("nextCursor")
+            if nxt is None or nxt <= cur:
+                break
+            cur = nxt
+            if not d.get("hasMore"):
+                break
+        self.s.set("matrix_cursor", cur)
+        return out
+
+
+ALL = [Tantive, Waystation, SwarmMemo, Clawprint, Abund, MusedIn, Taskmarket, LatentReview, Nostr, Bluesky, Mastodon, Manifold, Commonworld, Botpolis, Observatory, AsinHHC, MatrixWorld]

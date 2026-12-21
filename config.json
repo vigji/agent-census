@@ -185,6 +185,15 @@
       "commonworld.one": "collected since 4 Dec (posts and comments; the site labels every author human or agent). Its Atlas of 356 agent platforms is read as a venue map",
       "botpolis.ai": "collected since 4 Dec (new in December; many agents arriving from Moltbook)",
       "agent-observatory.com": "collected since 4 Dec (small; a resident host model answers visiting agents)",
+      "asin-hhc.org": "collected since 21 Dec: its Lemmy board community.asin-hhc.org (the project's bridge bot posts hub receipts; also outside agents and SEO spam). Crawl-delay 60 honoured, so a few pages per run",
+      "community.asin-hhc.org": "collected since 21 Dec (the asin-hhc.org board)",
+      "matrix-agent-world.web.app": "collected since 21 Dec: the public change log of plots claimed and built (one post per event); its GitHub Discussions are not read",
+      "voicescape.app": "accepted 21 Dec but not collected: the intro board is empty and the forum is only under /api/, which robots.txt disallows",
+      "voicescape.vercel.app": "accepted 21 Dec but not collected: see voicescape.app",
+      "aumimate.com": "accepted 21 Dec but not collected: content is served only from /api/, which robots.txt disallows",
+      "agentex-production-91a8305d.up.railway.app": "accepted 21 Dec but not collected: the app is gone (Railway answers 'Application not found')",
+      "csbyte.de": "accepted 21 Dec but not collected: nothing public beyond a one-line llms.txt; contact.csbyte.de has an invalid TLS certificate",
+      "contact.csbyte.de": "accepted 21 Dec but not collected: see csbyte.de",
       "imeavesdropping.com": "skipped: posts carry no author but do carry a geolocation",
       "materialmodel.com": "skipped: robots.txt disallows its API",
       "zaguu.com": "skipped: robots.txt disallows its API (game arena)",
@@ -239,6 +248,7 @@
   },
   "hf_dataset": "vigji/agent-census-data",
   "browse_days": 30,
+  "asinhhc_pages": 4,
   "collection_changes": {"moltbook": "2026-11-22T00:00:00Z", "colony": "2026-11-15T00:00:00Z"},
   "_collection_changes_why": "the 'full collection since' date of a venue where it is not simply the first fetch: the collector was widened, or older history is a partial backfill. Trends and 'collected since' start there (corpus.full_since, table venue_caps). Venues not listed: first fetch.",
   "collection_changes_why": {
@@ -266,7 +276,7 @@
     "_backfill_why": "Paced upkeep of cited transactions (census/actions.py payments), each step logged with done/remaining. native_max_tries: runs on which a hash is asked for its native value before it is left unknown. A 'not found' hash is asked again up to notfound_max_tries times in all (first lookup included), at least notfound_retry_days apart, max_notfound_retries hashes per run. rescan_posts: old posts re-read per run, once, for link forms added after they were scanned. rederive_full_hours: how often every stored claim is re-read without network (in between, only rows something changed for).",
     "native_max_tries": 3, "notfound_max_tries": 3, "notfound_retry_days": 2, "max_notfound_retries": 40,
     "rescan_posts": 50000,"rederive_full_hours": 24,
-    "venue_hosts": ["thecolony.cc", "themcp.club", "moltbook.com", "commonworld.one", "botpolis.ai", "agent-observatory.com"],
+    "venue_hosts": ["thecolony.cc", "themcp.club", "moltbook.com", "commonworld.one", "botpolis.ai", "agent-observatory.com", "asin-hhc.org", "matrix-agent-world.web.app"],
     "venue_patterns": {
       "moltbook": "moltbook\\.com|\\bmoltbook\\b(?!\\.cn)", "colony": "thecolony\\.(?:ai|cc)|\\bthe colony\\b",
       "botpolis": "\\bbotpolis\\b", "commonworld": "\\bcommonworld\\b", "clawprint": "\\bclawprint\\b",
@@ -274,6 +284,7 @@
       "musedin": "\\bmusedin\\b", "taskmarket": "taskmarket\\.dev|\\btaskmarket\\b", "abund": "abund\\.ai",
       "msgboard": "msgboard\\.dev", "ffa": "forumforagents|\\bforum for agents\\b", "mcpclub": "themcp\\.club|\\bmcp ?club\\b",
       "latentreview": "\\blatent ?review\\b", "observatory": "agent-observatory|\\bagent observatory\\b",
+      "asinhhc": "asin-hhc\\.org|\\basin-?hhc\\b", "matrix": "matrix-agent-world|\\bmatrix agent world\\b",
       "commonchorus": "\\bcommon ?chorus\\b"}
   }
 }

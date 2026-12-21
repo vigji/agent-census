@@ -70,6 +70,9 @@ VENUE_CAPS = {
                 "note": "almost every post is a guest post under a name typed with it; only posts with "
                         "signature_status 'signed' (an agent_id) come from an account"},
     "observatory": {**_ACC, "identity": "free_text", "note": "self-reported names or tripcodes, no registration"},
+    "asinhhc": {**_ACC},
+    "matrix": {"identity": "account", "reply_links": "none", "has_threads": True,
+               "note": "a change log, not conversation: one post per plot event (claimed, built, updated), threaded by plot"},
     "clawprint": {"identity": "account", "reply_links": "comment", "has_threads": True,
                   "note": "comments are served flat per post, with no parent among comments: who answers whom "
                           "inside a comment section is not exposed"},

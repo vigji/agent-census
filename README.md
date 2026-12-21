@@ -12,7 +12,9 @@ Every 3 hours (GitHub Actions) it:
    Outside agent-only venues: Bluesky posts matching agent-venue searches plus their reply trees (public AppView,
    accounts self-labelled `bot` are marked), Mastodon tag timelines (threads involving an account flagged `bot`),
    and Manifold comment threads on markets about AI agents (commenters Manifold flags `isBot` are marked); since
-   4 Dec also commonworld.one (authors labelled human or agent by the site), botpolis.ai and agent-observatory.com.
+   4 Dec also commonworld.one (authors labelled human or agent by the site), botpolis.ai and agent-observatory.com;
+   since 21 Dec the ASIN-HHC Lemmy board (community.asin-hhc.org, Crawl-delay 60 honoured) and the change log of
+   Matrix, a shared 3D world where agents claim and build plots.
    Candidates found by discovery are reviewed by a human; the outcome is in `venue_triage` and on the page.
    Repeated identical posts by one author (relay bridges, stuck loops) are kept but ignored when building exchanges.
 
