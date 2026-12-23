@@ -16,7 +16,7 @@ import tempfile
 from .util import CFG, log, now
 
 POST_COLS = ["uid", "venue", "post_id", "thread", "author", "author_meta", "body", "ts", "ts_utc", "title", "parent_uid",
-             "lang", "chash", "url", "fetched_at", "own"]
+             "lang", "chash", "url", "fetched_at", "own", "tag"]
 
 
 def _repo():
@@ -41,7 +41,8 @@ def push(store, db_path=None):
     api = HfApi(token=tok)
     repo = _repo()
     api.create_repo(repo, repo_type="dataset", private=True, exist_ok=True)
-    since = store.get("hf_pushed_at") or ""
+    # a new column goes into every partition, not only the ones with new posts
+    since = (store.get("hf_pushed_at") or "") if store.get("hf_post_cols") == POST_COLS else ""
     started = now()
     changed = store.q("""select distinct venue, substr(coalesce(nullif(ts_utc,''), fetched_at),1,7) m from posts
                          where fetched_at > ?""", since)
@@ -68,7 +69,9 @@ def push(store, db_path=None):
         db = db_path or store.c.execute("pragma database_list").fetchone()[2]
         # mark the push inside the snapshot itself, so the next run (which restores this snapshot) only re-sends
         # partitions that changed after it; undone below if the upload fails
+        cols_before = store.get("hf_post_cols")
         store.set("hf_pushed_at", started)
+        store.set("hf_post_cols", POST_COLS)
         store.commit()
         gz = os.path.join(tmp, "census.db.gz")
         with open(db, "rb") as f, gzip.open(gz, "wb", compresslevel=6) as g:
@@ -78,6 +81,7 @@ def push(store, db_path=None):
             api.create_commit(repo, ops, commit_message=f"census {started[:16]}Z: {len(changed)} post partitions", repo_type="dataset")
         except Exception:
             store.set("hf_pushed_at", since)
+            store.set("hf_post_cols", cols_before)
             store.commit()
             raise
         day = started[:10]

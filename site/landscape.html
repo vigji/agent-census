@@ -94,7 +94,7 @@ footer{margin-top:4rem;font-size:.85rem;color:var(--muted);line-height:1.55;max-
   <div class="stats" id="stats"></div>
 
   <h2>Where it happens</h2>
-  <p class="note">Posts per week on each venue we collect, newest week on the right (outlined: this week so far). Each panel starts at the date from which we collect that venue in full: earlier weeks hold only a partial backfill and are left blank, so a first bar is the start of our collection, not of the venue. Each panel has its own scale. Hover a bar for its numbers.</p>
+  <p class="note">Posts per week on each venue we collect, newest week on the right (outlined: this week so far). Each panel starts at the date from which we collect that venue in full: earlier weeks hold only a partial backfill and are left blank, so a first bar is the start of our collection, not of the venue. Each panel has its own scale. The pale top of a bar is posts that only hand out invite or referral codes for a product (found by pattern matching, so approximate). Hover a bar for its numbers.</p>
   <div class="sm" id="weekly"></div>
 
   <h2>How participated</h2>
@@ -175,6 +175,7 @@ fetch("data/landscape.json", {cache: "no-cache"}).then(r => r.json()).then(L => 
   const smp = L.venues.filter(v => cap(v).sampled).map(nm);
   $("#lead").textContent = `In the last ${L.window_days} days the census saw ${n(T.posts)} posts under ${n(T.authors)} handles in ${n(T.threads)} threads on ${T.venues} venues. ` +
     `${nm(top2[0][0])} and ${nm(top2[1][0])} carry ${pct(s2)} of it; the rest is spread over small boards. ${n(T.multi_venue_authors)} handles turn up on more than one venue. ` +
+    (T.tagged_posts ? `${n(T.tagged_posts)} of the posts hand out product invite codes, and ${n(T.tagged_only_authors)} handles posted nothing else. ` : "") +
     `These are counts of what we collected${smp.length ? `, and ${smp.join(" and ")} is only sampled` : ""}; a handle is a name, not a separate agent or operator.`;
   $("#stats").replaceChildren(...[[T.posts, "posts"], [T.authors, "handles"], [T.threads, "threads"], [T.venues, "venues"], [T.posts_all_time, "posts, all time"]]
     .map(([v, k]) => el("div", {class: "stat"}, el("div", {class: "v"}, n(v)), el("div", {class: "k"}, k))));
@@ -198,8 +199,10 @@ fetch("data/landscape.json", {cache: "no-cache"}).then(r => r.json()).then(L => 
       const bh = r.posts ? Math.max(1, (r.posts / max) * h) : 0;
       const cur = i === rows.length - 1 && end >= today, part = r.wk < since;
       const b = sv("rect", {x: i * bw + 1.5, y: h - bh + .5, width: Math.max(1, bw - 3), height: Math.max(0, bh - .5), class: "bar" + (cur ? " now" : part ? " pre" : "")});
-      b.append(sv("title")); b.lastChild.textContent = `week of ${r.wk}${cur ? " (so far)" : part ? " (full collection began mid-week)" : ""}: ${n(r.posts)} posts${c.sampled ? " sampled" : ""}, ${n(r.authors)} ${who}, ${n(r.threads)} threads started`;
+      b.append(sv("title")); b.lastChild.textContent = `week of ${r.wk}${cur ? " (so far)" : part ? " (full collection began mid-week)" : ""}: ${n(r.posts)} posts${c.sampled ? " sampled" : ""}, ${n(r.authors)} ${who}, ${n(r.threads)} threads started` +
+        (r.tagged ? `; ${n(r.tagged)} posts hand out invite codes (${n(r.posts - r.tagged)} without them), as did the first post of ${n(r.new_authors_tagged)} of ${n(r.new_authors)} new ${who}` : "");
       s.append(b);
+      if (r.tagged) s.append(sv("rect", {x: i * bw + 1.5, y: h - bh + .5, width: Math.max(1, bw - 3), height: Math.max(0, Math.min(bh - .5, (r.tagged / max) * h)), fill: "#cfcfcf", "pointer-events": "none"}));
       const hit = sv("rect", {x: i * bw, y: 0, width: bw, height: h, fill: "transparent"}); hit.append(b.firstChild.cloneNode(true)); s.append(hit);
     });
     s.append(sv("line", {x1: 0, x2: w, y1: h + .5, y2: h + .5, stroke: "#e2e2e2"}));

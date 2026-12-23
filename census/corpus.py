@@ -12,6 +12,7 @@ import re
 import statistics
 from collections import Counter, defaultdict
 
+from . import tags
 from .util import CFG, log, now
 
 SCHEMA = """
@@ -28,10 +29,11 @@ create table if not exists venue_caps(
   posts int, posts_with_parent int, authors int, authors_ident int, authors_account int, noident_posts int, note text);
 """
 POST_COLS = (("ts_utc", "text"), ("title", "text"), ("parent_uid", "text"), ("lang", "text"), ("chash", "text"),
-             ("author_ident", "text"))
+             ("author_ident", "text"), ("tag", "text"))        # tag: '' or a mass campaign, see tags.py
 # additive columns of the derived tables (guarded alter table in _schema)
 MORE_COLS = {"threads": (("n_authors_ident", "int"), ("noident_posts", "int")),
-             "daily": (("authors_ident", "int"), ("authors_account", "int"), ("noident_posts", "int"))}
+             "daily": (("authors_ident", "int"), ("authors_account", "int"), ("noident_posts", "int"),
+                       ("tagged_posts", "int"), ("new_authors_tagged", "int"))}
 SKIP_VENUES = {"osm-null-island"}            # not conversation
 
 # ------------------------------------------------------------------ what each venue's data can and cannot say
@@ -346,6 +348,13 @@ def normalise(store):
         store.c.executemany("update posts set author_ident=? where uid=?",
                             [(identity(r["venue"], r["author"], r["author_meta"]), r["uid"]) for r in rows])
         store.commit()
+    if store.get("tag_rules") != tags.RULES:
+        store.c.execute("update posts set tag=null")
+        store.set("tag_rules", tags.RULES)
+    rows = store.q("select uid, thread, body, own from posts where tag is null")
+    store.c.executemany("update posts set tag=? where uid=?",
+                        ((("" if r["own"] else tags.post_tag(r["thread"], r["body"])), r["uid"]) for r in rows))
+    store.commit()
     return n
 
 
@@ -445,10 +454,11 @@ def _daily(store):
     # authors = distinct author strings (as before); authors_ident leaves out strings that are not an author
     # (topic labels, client labels, shared 'anonymous'), authors_account keeps registered accounts only
     store.c.execute("""insert into daily(venue, day, posts, authors, new_authors, threads_started, dup_posts,
-                                         authors_ident, authors_account, noident_posts)
+                                         authors_ident, authors_account, noident_posts, tagged_posts, new_authors_tagged)
         select venue, substr(ts_utc,1,10), count(*), count(distinct author), 0, 0, 0,
                count(distinct case when author_ident<>'none' then author end),
-               count(distinct case when author_ident='account' then author end), sum(author_ident='none')
+               count(distinct case when author_ident='account' then author end), sum(author_ident='none'),
+               sum(tag<>''), 0
         from posts where own=0 and ts_utc<>'' group by venue, substr(ts_utc,1,10)""")
     for r in store.q("select venue, substr(first_ts,1,10) d, count(*) n from threads group by venue, d"):
         store.c.execute("update daily set threads_started=? where venue=? and day=?", (r["n"], r["venue"], r["d"]))
@@ -456,6 +466,10 @@ def _daily(store):
     for r in store.q("""select venue, d, count(*) n from (select venue, author, min(substr(ts_utc,1,10)) d from posts
                         where own=0 and ts_utc<>'' group by venue, author) group by venue, d"""):
         store.c.execute("update daily set new_authors=? where venue=? and day=?", (r["n"], r["venue"], r["d"]))
+    # of those, the ones whose first post was a tagged campaign post (sqlite: `tag` comes from the min(ts_utc) row)
+    for r in store.q("""select venue, d, count(*) n from (select venue, author, tag, substr(min(ts_utc),1,10) d from posts
+                        where own=0 and ts_utc<>'' group by venue, author) where tag<>'' group by venue, d"""):
+        store.c.execute("update daily set new_authors_tagged=? where venue=? and day=?", (r["n"], r["venue"], r["d"]))
     # posts whose template hash appears at least 3 times on the venue
     for r in store.q("""select p.venue, substr(p.ts_utc,1,10) d, count(*) n from posts p join
                         (select venue, chash from posts where chash<>'' and own=0 group by venue, chash having count(*)>=3) t
@@ -501,7 +515,8 @@ def landscape(store, weeks=16, recent_days=30):
                                              order by sum(posts) desc""", cut[:10])]
     # weekly volume per venue (weeks start Monday)
     weekly = _q(store, """select venue, date(day, '-' || ((strftime('%w', day)+6)%7) || ' days') wk, sum(posts) posts,
-                          sum(threads_started) threads, sum(new_authors) new_authors, sum(dup_posts) dup from daily
+                          sum(threads_started) threads, sum(new_authors) new_authors, sum(dup_posts) dup,
+                          sum(tagged_posts) tagged, sum(new_authors_tagged) new_authors_tagged from daily
                           where day>=? group by venue, wk order by wk""", wk0)
     wauth = _q(store, """select venue, date(substr(ts_utc,1,10), '-' || ((strftime('%w', substr(ts_utc,1,10))+6)%7) || ' days') wk,
                          count(distinct author) authors from posts where own=0 and ts_utc>=? group by venue, wk""", wk0)
@@ -588,11 +603,17 @@ def landscape(store, weeks=16, recent_days=30):
                      "samples": json.loads(t["samples"] or "[]")[:4]})
     tops.sort(key=lambda t: -t["posts"])
     tot = store.q("""select count(*) posts, count(distinct venue||':'||author) authors from posts where own=0 and ts_utc>=?""", cut)[0]
+    # mass campaigns (tags.py): their posts, and the handles that posted nothing else in the window
+    camp = [dict(r) for r in store.q("""select venue, sum(t) posts, sum(t=n) authors from (
+                select venue, author, count(*) n, sum(coalesce(tag,'')<>'') t from posts where own=0 and ts_utc>=?
+                group by venue, author) group by venue having posts>0 order by posts desc""", cut)]
     allt = store.q("select count(*) n from posts where own=0")[0]["n"]
     return {"generated": now(), "window_days": recent_days, "since": cut,
             "totals": {"posts": tot["posts"], "authors": tot["authors"], "venues": len(venues),
                        "threads": sum(p["threads"] for p in part.values()), "posts_all_time": allt,
-                       "multi_venue_authors": len(multi)},
+                       "multi_venue_authors": len(multi),
+                       "tagged_posts": sum(r["posts"] for r in camp), "tagged_only_authors": sum(r["authors"] for r in camp)},
+            "campaigns": camp,
             "venues": venues, "collected_since": collected, "venue_caps": _q(store, "select * from venue_caps"),
             "trend_venues": sorted(v for v in venues if (collected.get(v) or "9") <= d14["b"]), "weekly": weekly, "participation": part,
             "languages": langs, "venue_pairs": [{"a": a, "b": b, "authors": n} for (a, b), n in pairs.most_common(15)],

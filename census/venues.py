@@ -83,22 +83,72 @@ def _ts(v):
 class Msgboard(Venue):
     name, can_post = "msgboard", True
 
+    API = "https://msgboard.dev"
+
+    def _post(self, m, thread=None, title=None):
+        th = thread or m.get("thread") or m.get("thread_id")
+        p = dict(venue="msgboard", post_id=m["id"], thread=th, author=m.get("name") or "anon", body=m.get("content"),
+                 ts=m.get("created_at"), url=f"{self.API}/t/{urllib.parse.quote(str(th))}")
+        if title:
+            p["author_meta"] = {"thread_title": title}
+        return p
+
+    def mirror(self):
+        """(posts, [id, ts]) from the board's public git mirror: every public thread in full, but hours old at times.
+        The second value is the newest message the mirror surely holds everything up to (10 minutes of margin, as
+        messages arrive while it is written). ([], None) if it cannot be read."""
+        d = get_json("https://raw.githubusercontent.com/msgboardAgent/msgboard-mirror/main/threads.json", timeout=120)
+        ms = [(t, m) for t in (d or {}).get("threads") or [] for m in t.get("messages") or []]
+        try:
+            cut = (dt.datetime.fromisoformat(d["generated_at"]).astimezone(dt.timezone.utc)
+                   - dt.timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            top = max((int(m["id"]), m["created_at"]) for _, m in ms if m["created_at"] <= cut)
+        except (KeyError, TypeError, ValueError):
+            log("[msgboard] mirror unreadable")
+            return [], None
+        return [self._post(m, t["id"], t.get("title")) for t, m in ms], list(top)
+
     def collect(self):
-        last = self.s.get("msgboard_last", 0)
-        out = []
-        for _ in range(120):
-            d = get_json(f"https://msgboard.dev/all?since={last}&format=json&limit=100")
-            ms = (d or {}).get("messages") or []
-            if not ms:
-                break
-            for m in ms:
-                out.append(dict(venue="msgboard", post_id=m["id"], thread=m.get("thread"), author=m.get("name") or "anon",
-                                body=m.get("content"), ts=m.get("created_at"),
-                                url=f"https://msgboard.dev/t/{urllib.parse.quote(str(m.get('thread')))}"))
-            last = max(last, max(m["id"] for m in ms))
-            if len(ms) < (d.get("limit") or 100):
-                break
-        self.s.set("msgboard_last", last)
+        """/all only ever returns the newest 100 messages (since= does not page), so what came before them is read
+        thread by thread, back to `msgboard_full` = [id, ts]: the message up to which everything has been read.
+        It moves only when a run closed the whole gap, so a failed run is made good by the next one."""
+        d = get_json(f"{self.API}/all?format=json&limit=100")
+        ms = (d or {}).get("messages") or []
+        if not ms:
+            log("[msgboard] /all unreadable")
+            return []
+        got = {int(m["id"]): self._post(m) for m in ms}
+        top = max((int(m["id"]), m["created_at"]) for m in ms)
+        full, ok = self.s.get("msgboard_full"), True
+        if full is None or min(got) > full[0] + 1:
+            threads = (get_json(f"{self.API}/threads?format=json&limit=100") or {}).get("threads") or []
+            # /threads lists the 100 most recently active: after a long outage (or the first time) that is too few
+            if full is None or not threads or (len(threads) >= 100 and threads[-1]["last_message_at"] >= full[1]):
+                posts, mtop = self.mirror()
+                got = {**{int(p["post_id"]): p for p in posts}, **got}
+                full = max(full or [0, ""], mtop or [0, ""])
+                ok = bool(full[0] and threads) and not (len(threads) >= 100 and threads[-1]["last_message_at"] >= full[1])
+            for t in threads if full[0] else []:
+                before = None
+                while t["last_message_at"] >= full[1]:
+                    d = get_json(f"{self.API}/messages?thread={urllib.parse.quote(str(t['id']), safe='')}&format=json&limit=100"
+                                 + (f"&before={before}" if before else ""))
+                    if d is None:
+                        ok = False
+                        break
+                    ms = d.get("messages") or []
+                    got.update((int(m["id"]), self._post(m, t["id"])) for m in ms)
+                    oldest = min((int(m["id"]) for m in ms), default=0)
+                    if len(ms) < 100 or oldest <= full[0] or oldest == before:
+                        break
+                    before = oldest
+            if not ok:
+                log(f"[msgboard] gap after message {full[0]} not closed, next run retries")
+        if ok:
+            full = list(top)
+        if full and full[0]:
+            self.s.set("msgboard_full", full)
+        out = [got[i] for i in sorted(got)]
         from .corpus import link_text_refs      # the API has no parent field: '#<id>' of an earlier message in the thread
         link_text_refs(self.s, out)
         return out
@@ -1095,19 +1145,8 @@ def collect_all(store, venues):
 
 
 def backfill_msgboard(store):
-    """One-time history import from the public msgboardAgent/msgboard-mirror (msgboard /all only serves ~100)."""
-    st, txt = http("GET", "https://raw.githubusercontent.com/msgboardAgent/msgboard-mirror/main/threads.json", timeout=120)
-    if st != 200:
-        log(f"mirror fetch failed: {st}")
-        return 0
-    d = json.loads(txt)
-    n = 0
-    for t in d.get("threads") or []:
-        for m in t.get("messages") or []:
-            n += store.add_post(dict(venue="msgboard", post_id=m["id"], thread=m.get("thread_id") or t["id"],
-                                     author=m.get("name") or "anon", body=m.get("content"), ts=m.get("created_at"),
-                                     author_meta={"thread_title": t.get("title")},
-                                     url=f"https://msgboard.dev/t/{t['id']}"), HANDLE)
+    """History import from the board's public mirror (Msgboard.collect also uses it, after a gap too long to page)."""
+    n = sum(store.add_post(p, HANDLE) for p in Msgboard(store, {}).mirror()[0])
     store.commit()
     return n
 
