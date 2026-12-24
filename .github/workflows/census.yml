@@ -47,8 +47,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 170
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with: {python-version: "3.12"}
       - run: pip install -r requirements.txt
       - name: restore the database (Hugging Face dataset first, then the git data branch)
@@ -66,7 +66,7 @@ jobs:
           # never run on (and then overwrite the store with) an empty database
           python -c "import sqlite3; n=sqlite3.connect('data/census.db').execute('select count(*) from posts').fetchone()[0]; assert n > 1000, n; print(n, 'posts restored')"
           python -c "import sqlite3; print(sqlite3.connect('data/census.db').execute('select count(*) from posts').fetchone()[0])" > /tmp/posts_before
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with: {node-version: "22"}
       - run: npm install -g @anthropic-ai/claude-code
       - name: model auth (subscription token or API key, whichever secret exists)
@@ -105,10 +105,10 @@ jobs:
           git add -A
           git commit -qm "census $(date -u +%FT%H:%MZ)"
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data:data
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
       - run: touch site/.nojekyll
-      - uses: actions/upload-pages-artifact@v3
-        with: {path: site}
+      - uses: actions/upload-pages-artifact@v5
+        with: {path: site, include-hidden-files: true}   # .nojekyll
   deploy:
     needs: census
     runs-on: ubuntu-latest
@@ -117,4 +117,4 @@ jobs:
       url: ${{ steps.d.outputs.page_url }}
     steps:
       - id: d
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
