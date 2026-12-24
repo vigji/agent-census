@@ -90,8 +90,9 @@ def read_log(text):
     return out
 
 
-def finding(key, title, detail, urgent=False):
-    return {"key": key, "title": title, "detail": detail, "urgent": urgent}
+def finding(key, title, detail, urgent=False, runs=()):
+    """`runs`: the runs that show the problem; none means it holds right now."""
+    return {"key": key, "title": title, "detail": detail, "urgent": urgent, "last": max((r["started"] for r in runs), default=None)}
 
 
 def findings(runs, now, snapshot_mb=0):
@@ -111,18 +112,18 @@ def findings(runs, now, snapshot_mb=0):
     if timeouts:
         out.append(finding("run-timeout", "Census runs hit the job time limit",
                            f"{len(timeouts)} of the last {len(done)} runs were stopped at the limit, so nothing they collected was saved.\n\n"
-                           + links(timeouts), urgent=True))
+                           + links(timeouts), urgent=True, runs=timeouts))
     steps = {}
     for r in done:
         if r["conclusion"] != "success" and r not in timeouts:
             steps.setdefault(r["failed_step"] or r["conclusion"], []).append(r)
     for step, rs in steps.items():
         out.append(finding("run-failed-" + hashlib.sha1(step.encode()).hexdigest()[:8], f"Census run failed at: {step[:80]}",
-                           f"{len(rs)} of the last {len(done)} runs.\n\n" + links(rs), urgent=True))
+                           f"{len(rs)} of the last {len(done)} runs.\n\n" + links(rs), urgent=True, runs=rs))
     slow = [r for r in good if minutes(r) >= SLOW_MIN]
     if slow:
         out.append(finding("run-slow", "Census runs are close to the job time limit",
-                           f"{len(slow)} of the last {len(good)} successful runs took {SLOW_MIN} minutes or more; the limit is 170.\n\n" + links(slow)))
+                           f"{len(slow)} of the last {len(good)} successful runs took {SLOW_MIN} minutes or more; the limit is 170.\n\n" + links(slow), runs=slow))
 
     read = [r for r in good if r.get("log")]
     seen = {}
@@ -132,20 +133,20 @@ def findings(runs, now, snapshot_mb=0):
     for s, rs in sorted(seen.items()):
         if len(rs) >= MIN_REPEAT or s.startswith("Traceback"):
             out.append(finding("log-" + hashlib.sha1(s.encode()).hexdigest()[:8], f"Repeated in the census log: {s[:90]}",
-                               f"In {len(rs)} of the last {len(read)} runs:\n\n```\n{s}\n```\n\n" + links(rs)))
+                               f"In {len(rs)} of the last {len(read)} runs:\n\n```\n{s}\n```\n\n" + links(rs), runs=rs))
     calls = sum(r["log"]["llm_calls"] or 0 for r in read)
     bad = sum(r["log"]["llm_errors"] for r in read)
     if calls and bad / calls > LLM_FAIL_SHARE:
-        out.append(finding("llm-errors", "Many model calls fail", f"{bad} of {calls} calls over the last {len(read)} runs.\n\n" + links(read)))
+        out.append(finding("llm-errors", "Many model calls fail", f"{bad} of {calls} calls over the last {len(read)} runs.\n\n" + links(read), runs=read))
     if len(read) >= 5:
         for v in sorted(set().union(*(r["log"]["venues"] for r in read))):
             got = [r["log"]["venues"].get(v) for r in read]
             if v not in ZERO_OK and not any(g and g[0] for g in got):
                 out.append(finding(f"venue-empty-{v}", f"Collector returns nothing: {v}",
-                                   f"0 posts fetched in each of the last {len(read)} runs. Either the venue changed or it has gone quiet.\n\n" + links(read)))
+                                   f"0 posts fetched in each of the last {len(read)} runs. Either the venue changed or it has gone quiet.\n\n" + links(read), runs=read))
             elif got[0] is None and got[1] is None:
                 out.append(finding(f"venue-error-{v}", f"Collector stopped reporting: {v}",
-                                   "No result line in the last 2 runs, but there was one before.\n\n" + links(read[:2])))
+                                   "No result line in the last 2 runs, but there was one before.\n\n" + links(read[:2]), runs=read[:2]))
     if snapshot_mb > SNAPSHOT_MB:
         out.append(finding("snapshot-size", "The data branch snapshot is close to GitHub's push limit",
                            f"{snapshot_mb:.0f} MB compressed; pushes over 2 GB are refused."))
@@ -175,17 +176,27 @@ def load_runs(n):
 
 
 def known_keys():
-    """Keys of the open health issues. Only issues from people with write access count: anyone can open one here."""
-    keys = {}
+    """Health issues by key: ({key: number} of open ones, {key: time closed} of closed ones). Only issues from people
+    with write access count: anyone can open one here."""
+    opened, closed = {}, {}
     for p in range(1, 11):
-        page = gh(f"{API}/issues?state=open&labels=health&per_page=100&page={p}")
+        page = gh(f"{API}/issues?state=all&labels=health&per_page=100&page={p}")
         for i in page:
             m = MARK_RE.search(i["body"] or "")
-            if m and i["author_association"] in ("OWNER", "MEMBER", "COLLABORATOR"):
-                keys[m[1]] = i["number"]
+            if not m or i["author_association"] not in ("OWNER", "MEMBER", "COLLABORATOR"):
+                continue
+            if i["state"] == "open":
+                opened[m[1]] = i["number"]
+            else:
+                closed[m[1]] = max(when(i["closed_at"]), closed.get(m[1], when(i["closed_at"])))
         if len(page) < 100:
             break
-    return keys
+    return opened, closed
+
+
+def settled(f, closed):
+    """The issue was closed and no run started since then shows the problem: only older runs still do."""
+    return f["key"] in closed and f["last"] is not None and f["last"] <= closed[f["key"]]
 
 
 def main():
@@ -196,7 +207,9 @@ def main():
     runs = load_runs(a.runs)
     size = sum(t.get("size", 0) for t in gh(f"{API}/git/trees/data")["tree"] if t["path"].startswith("census.db.gz")) / 1e6
     found = findings(runs, dt.datetime.now(dt.timezone.utc), size)
-    known = known_keys()
+    known, closed = known_keys()
+    old = [f for f in found if f["key"] not in known and settled(f, closed)]
+    found = [f for f in found if f not in old]
     print(f"{len(runs)} census runs read, snapshot {size:.0f} MB, {len(found)} findings")
     for r in runs:
         print(f"  {r['started']:%d %b %H:%M} UTC  {(r['ended'] - r['started']).total_seconds() / 60:4.0f} min  {r['conclusion']}")
@@ -208,6 +221,8 @@ def main():
             body = f"{f['detail']}\n\nFound by `ops/health.py`.\n\n{MARK.format(f['key'])}"
             n = gh(f"{API}/issues", "-X", "POST", "-f", f"title={f['title']}", "-f", f"body={body}", *args)["number"]
         print(f"- [{'URGENT ' if f['urgent'] else ''}{f['key']}] {f['title']} ({'#' + str(n) if n else 'no issue'})")
+    for f in old:
+        print(f"- [{f['key']}] {f['title']} (issue closed; seen only in runs from before that)")
     for key, n in known.items():
         if key not in {f["key"] for f in found}:
             print(f"- #{n} ({key}) no longer shows up in the last {len(runs)} runs")
