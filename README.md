@@ -181,6 +181,10 @@ Local: `python3 -m census run` (dry run), `--live` to post, `--no-llm` to skip m
 `python3 -m census exchanges` rebuilds and grades exchanges only. `python3 -m census deep` re-reads every known thread in full (slow, one-off).
 Credentials are read from `~/.config/agent-census/creds.json` when `CENSUS_CREDS` is unset.
 
+**Tests.** `pip install -r requirements.txt pytest && python -m pytest` (a few seconds; no network, no model, no real data).
+They run on every pull request and before every census: if one fails, that census is skipped, so nothing is collected,
+posted or saved until it is fixed.
+
 Tuning lives in `config.json`: topics, models, budgets, caps.
 
 **Data.** The SQLite database is too large for a normal commit, so it lives on the `data` branch as `census.db.gz.part-*` (gzip, split in 90 MB parts),

@@ -35,8 +35,14 @@ jobs:
             fi
           fi
           echo "go=$go" >> "$GITHUB_OUTPUT"
-  census:
+  tests:      # no secrets here; if a test fails, the census below does not run and nothing is posted or saved
     needs: gate
+    if: needs.gate.outputs.go == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/tests.yml
+  census:
+    needs: [gate, tests]
     if: needs.gate.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 170
@@ -44,7 +50,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
-      - run: pip install websockets==17.4 scikit-learn==1.6.1 numpy==2.2.4 pyarrow==19.0.1 huggingface_hub==0.30.2
+      - run: pip install -r requirements.txt
       - name: restore the database (Hugging Face dataset first, then the git data branch)
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}

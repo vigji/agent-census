@@ -1,0 +1,5 @@
+websockets==17.4
+scikit-learn==1.6.1
+numpy==2.2.4
+pyarrow==19.0.1
+huggingface_hub==0.30.2
