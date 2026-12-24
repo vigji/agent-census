@@ -24,7 +24,7 @@ import time
 import urllib.parse
 from collections import Counter, defaultdict
 
-from . import checks
+from . import checks, invites as INV
 from .interact import ident
 from .util import CFG, http, log, now
 
@@ -284,25 +284,29 @@ def migrations(store):
     obs = _observers(store)
     has_parent = _has(store, "posts", "parent_uid")
     latest = store.q("select max(ts_utc) m from posts")[0]["m"] or now()
-    n = 0
+    n = n_cand = 0
     invites = []                # one per migrations row, with the people it exposed
     named = defaultdict(set)    # handle -> venues some invitation named to them
     store.c.execute("delete from migrations")
     for p in store.q(f"""select uid, venue, thread, author, ts_utc, body, {'parent_uid' if has_parent else 'null parent_uid'}
                          from posts where own=0 and ts_utc<>'' and length(body) > 30 order by ts_utc"""):
         body = p["body"] or ""
+        if not INVITE.search(body):
+            continue
         hits = []
         for dst, rx in pats.items():
             if dst == p["venue"]:
                 continue
             m = rx.search(body)
             if m and INVITE.search(body[max(0, m.start() - 250):m.end() + 250]):
-                hits.append((dst, m))
+                n_cand += 1
+                if INV.is_invitation(p["uid"], dst, rx, body):
+                    hits.append((dst, m))
         t0 = _t(p["ts_utc"])
         if not hits or t0 is None or p["ts_utc"] > latest:
             continue
         t1 = W.until(p["ts_utc"])
-        posters = {r["author"] for r in store.q("""select distinct author from posts where venue=? and thread=? and ts_utc>?
+        posters = {r["author"] for r in store.q("""select distinct author from posts indexed by posts_thread where venue=? and thread=? and ts_utc>?
                                                    and ts_utc<=? and own=0""", p["venue"], p["thread"], p["ts_utc"], t1)}
         addressed = [r["dst_author"] for r in store.q("select dst_author from edges where src_uid=?", p["uid"])]
         seen = (posters | set(addressed)) - {p["author"]}
@@ -397,7 +401,7 @@ def migrations(store):
            "baseline_rate": _rate(tot["raw_b"]["arrived"], tot["raw_b"]["n"])}
     raw["ratio"] = _ratio(raw["rate"], raw["baseline_rate"])
     flagged = store.q("select count(*) n, sum(arrived) a, sum(arrived_clean) c from migrations where flagged=1")[0]
-    summary = {"arrival_days": days, "edge_hours": C.get("edge_hours", 48), "invitations": n,
+    summary = {"arrival_days": days, "edge_hours": C.get("edge_hours", 48), "invitations": n, "candidates": n_cand,
                "invitations_flagged": flagged["n"], "flagged_arrived_raw": flagged["a"] or 0, "flagged_arrived": flagged["c"] or 0,
                "raw": raw,
                "all": _summary_arm(tot["e"], tot["b"], tot["plc_e"], tot["plc_b"]),
