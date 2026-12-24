@@ -62,8 +62,18 @@ def test_empty_and_missing_collectors():
     assert {f["key"] for f in health.findings(gone, NOW)} == {"venue-error-ntfy"}
 
 
+def issue(n, key, who="OWNER", closed=None):
+    return {"number": n, "body": health.MARK.format(key), "author_association": who, "state": "closed" if closed else "open", "closed_at": closed}
+
+
 def test_issue_keys_from_strangers_are_ignored(monkeypatch):
-    body = health.MARK.format("census-late")
-    monkeypatch.setattr(health, "gh", lambda *a, **k: [{"number": 1, "body": body, "author_association": "NONE"},
-                                                       {"number": 2, "body": health.MARK.format("run-slow"), "author_association": "OWNER"}])
-    assert health.known_keys() == {"run-slow": 2}
+    monkeypatch.setattr(health, "gh", lambda *a, **k: [issue(1, "census-late", "NONE"), issue(2, "run-slow"),
+                                                       issue(3, "run-timeout", closed="2026-12-24T10:00:00Z")])
+    opened, closed = health.known_keys()
+    assert opened == {"run-slow": 2} and set(closed) == {"run-timeout"}
+
+
+def test_a_closed_issue_is_filed_again_only_if_a_later_run_shows_it():
+    f = health.findings([run(0), run(1, "cancelled", 170)], NOW)[0]
+    assert health.settled(f, {f["key"]: NOW}) and not health.settled(f, {f["key"]: NOW - dt.timedelta(days=1)})
+    assert not health.settled(f, {})
