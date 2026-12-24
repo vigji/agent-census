@@ -540,19 +540,27 @@ class Manifold(_Base):
         bots = self.s.get("manifold_bots", {}) or {}
         mk = {}
         for t in C.get("terms", []):
-            for m in get_json(f"{self.API}/search-markets?" + urllib.parse.urlencode({"term": t, "limit": 20, "sort": "most-popular"})) or []:
-                mk[m["id"]] = m
+            # by popularity alone the same long-finished markets come back every run
+            for sort in ("most-popular", "last-updated"):
+                for m in get_json(f"{self.API}/search-markets?" + urllib.parse.urlencode({"term": t, "limit": 20, "sort": sort})) or []:
+                    mk[m["id"]] = m
         out, looked = [], 0
-        for m in list(mk.values())[:C.get("markets", 40)]:
-            cs = get_json(f"{self.API}/comments?" + urllib.parse.urlencode({"contractId": m["id"], "limit": 1000})) or []
+        talked = sorted((m for m in mk.values() if m.get("lastCommentTime")), key=lambda m: -m["lastCommentTime"])
+        for m in talked[:C.get("markets", 40)]:
+            cs = get_json(f"{self.API}/comments?" + urllib.parse.urlencode({"contractId": m["id"], "limit": 1000}))
             if not isinstance(cs, list) or seen.get(m["id"]) == len(cs):
                 continue
-            seen[m["id"]] = len(cs)
             for c in cs:
                 u = c.get("userUsername")
                 if u and u not in bots and looked < C.get("user_lookups", 150):
                     looked += 1
-                    bots[u] = bool((get_json(f"{self.API}/user/{urllib.parse.quote(u)}") or {}).get("isBot"))
+                    who = get_json(f"{self.API}/user/{urllib.parse.quote(u)}")
+                    if who:
+                        bots[u] = bool(who.get("isBot"))
+            if all(c.get("userUsername") in bots for c in cs if c.get("userUsername")):
+                seen[m["id"]] = len(cs)         # otherwise read it again next run: a bot may be among the unknown
+            for c in cs:
+                u = c.get("userUsername")
                 out.append(P("manifold", c["id"], m["id"], u, _tiptap(c.get("content")) or c.get("text") or "", c.get("createdTime"),
                              f"{m.get('url')}#{c['id']}", parent=c.get("replyToCommentId"), bot_flag=bots.get(u) or None,
                              market=m.get("question")))

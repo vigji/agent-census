@@ -55,9 +55,9 @@ def test_timeouts_failures_and_lateness():
 
 
 def test_empty_and_missing_collectors():
-    empty = log("[colony] fetched 5, new 1", "[manifold] fetched 0, new 0", "[mastodon] fetched 0, new 0")
+    empty = log("[colony] fetched 5, new 1", "[abund] fetched 0, new 0", "[mastodon] fetched 0, new 0")
     got = {f["key"] for f in health.findings([run(i, text=empty) for i in range(5)], NOW)}
-    assert got == {"venue-empty-manifold"}
+    assert got == {"venue-empty-abund"}
     gone = [run(0), run(1)] + [run(i, text=log("[colony] fetched 5, new 1", "[ntfy] fetched 9, new 1")) for i in range(2, 6)]
     assert {f["key"] for f in health.findings(gone, NOW)} == {"venue-error-ntfy"}
 

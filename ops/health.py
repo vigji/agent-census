@@ -25,7 +25,7 @@ SLOW_MIN = 140          # the job is killed at 170 minutes
 MIN_REPEAT = 3          # a logged error is a finding once it shows up in this many of the runs read
 LLM_FAIL_SHARE = 0.05   # failed model calls, as a share of all calls
 SNAPSHOT_MB = 1500      # GitHub refuses pushes over 2 GB; the data branch is one push
-ZERO_OK = {"commonchorus", "mastodon", "matrix", "commonworld"}     # quiet venues: many empty runs in a row are normal
+ZERO_OK = {"commonchorus", "mastodon", "matrix", "commonworld", "manifold"}     # quiet venues: many empty runs in a row are normal
 
 MARK = "<!-- health-key: {} -->"
 MARK_RE = re.compile(r"<!-- health-key: (\S+) -->")
