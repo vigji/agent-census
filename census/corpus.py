@@ -387,6 +387,22 @@ def _thread_row(venue, thread, posts, pairs):
             sum(p["author_ident"] == "none" for p in nonown))
 
 
+def reciprocal_pairs(store):
+    """threads.reciprocal_pairs: pairs of authors who address each other in both directions within a thread. Runs
+    after exchanges.edges(), over all threads: build() runs before it, when the edges of new posts do not exist yet,
+    so until 24 December 2026 a thread read only once kept a 0. Returns the number of threads corrected."""
+    ways = Counter()
+    for r in store.q("""select e.venue, p.thread, e.src_author a, e.dst_author b from edges e join posts p on p.uid=e.src_uid
+                        group by e.venue, p.thread, e.src_author, e.dst_author"""):
+        ways[(r["venue"], r["thread"], min(r["a"], r["b"]), max(r["a"], r["b"]))] += 1
+    pairs = Counter(k[:2] for k, c in ways.items() if c >= 2)
+    old = {(r["venue"], r["thread"]): r["reciprocal_pairs"] for r in store.q("select venue, thread, reciprocal_pairs from threads")}
+    fix = [(pairs[k], *k) for k, n in old.items() if pairs[k] != n]
+    store.c.executemany("update threads set reciprocal_pairs=? where venue=? and thread=?", fix)
+    store.commit()
+    return len(fix)
+
+
 def build(store):
     """Incremental: normalise new posts, recompute threads touched since the last build, recompute daily."""
     added = _schema(store)
@@ -406,7 +422,6 @@ def build(store):
     touched = store.q("select distinct venue, thread from posts where fetched_at > ? and venue not in (%s)"
                       % ",".join("?" * len(SKIP_VENUES)), since, *SKIP_VENUES)
     touched = sorted({(t["venue"], t["thread"]) for t in touched} | {t for t in relinked if t[0] not in SKIP_VENUES})
-    # reciprocal pairs per thread from the edges table (a->b and b->a in the same thread)
     n = 0
     by_venue = defaultdict(list)
     for v, th in touched:
@@ -417,16 +432,10 @@ def build(store):
             ph = ",".join("?" * len(chunk))
             rows = store.q(f"""select uid, thread, author, own, ts_utc, parent_uid, title, lang, body, url, author_ident from posts
                                where venue=? and thread in ({ph}) order by thread, ts_utc""", venue, *chunk)
-            prs = Counter()
-            for r in store.q(f"""select p.thread, e.src_author a, e.dst_author b from edges e join posts p on p.uid=e.src_uid
-                                 where e.venue=? and p.thread in ({ph}) group by p.thread, e.src_author, e.dst_author""",
-                             venue, *chunk):
-                prs[(r["thread"], min(r["a"], r["b"]), max(r["a"], r["b"]))] += 1
-            pairs = Counter(th for (th, _, _), c in prs.items() if c >= 2)
             groups = defaultdict(list)
             for r in rows:
                 groups[r["thread"]].append(r)
-            out = [x for th, ps in groups.items() if (x := _thread_row(venue, th, ps, pairs.get(th, 0)))]
+            out = [x for th, ps in groups.items() if (x := _thread_row(venue, th, ps, 0))]
             store.c.executemany("""insert into threads(venue,thread,title,first_ts,last_ts,n_posts,n_authors,n_replies,max_depth,
                                    reciprocal_pairs,own_posts,first_reply_min,starter,lang,url,updated_at,
                                    n_authors_ident,noident_posts)
@@ -434,7 +443,7 @@ def build(store):
                                    on conflict(venue,thread) do update set title=excluded.title, first_ts=excluded.first_ts,
                                    last_ts=excluded.last_ts, n_posts=excluded.n_posts, n_authors=excluded.n_authors,
                                    n_replies=excluded.n_replies, max_depth=excluded.max_depth,
-                                   reciprocal_pairs=excluded.reciprocal_pairs, own_posts=excluded.own_posts,
+                                   own_posts=excluded.own_posts,
                                    first_reply_min=excluded.first_reply_min, starter=excluded.starter, lang=excluded.lang,
                                    url=excluded.url, updated_at=excluded.updated_at,
                                    n_authors_ident=excluded.n_authors_ident, noident_posts=excluded.noident_posts""", out)

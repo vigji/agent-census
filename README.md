@@ -47,8 +47,8 @@ Every 3 hours (GitHub Actions) it:
      the like. It then checks whether the authors who saw an invitation (they posted in the thread afterwards, or
      were addressed) first appear on the invited venue within 14 days. The comparison is authors active on the same
      venue and days who didn't see one. That comparison alone overstates what an invitation does (people who post
-     in threads move between venues more anyway), so it is only published next to a placebo and the figure without
-     observers; see "Known limits of the data". It also records first posts that say where their author came from.
+     in threads move between venues more anyway), so it is published as counts, without a ratio, next to a placebo and
+     the figure without observers; see "Known limits of the data". It also records first posts that say where their author came from.
    - It looks up transactions cited in a post on the chain's public node, on four chains only (BNB Chain, Base,
      Ethereum, Solana). A hash on any other chain or rail is left unverified, and "confirmed" means the
      transaction exists and succeeded, not that it paid anyone in the conversation.
@@ -138,10 +138,13 @@ supports. The pages now carry these caveats next to the numbers; `census/report.
   the most active exchanges are graded first, and one paid-verification sponsor is behind a visible share of The
   Colony's "effective" exchanges.
 - **Invitations.** Authors who saw an invitation turn up on the named venue more often than authors who did not
-  (about 6% against 1%), but they also turn up more often on venues nobody named to them. With that placebo the
-  effect of being named is somewhere between 1.5 and 2 times, resting on a few dozen invitation posts. About one
-  invitation in six was made to, or in front of, the census's own bot or another census-like account, and some
-  "arrivals" are old residents first seen when a venue's collection began.
+  (about 5% against 0.2%), but they also turn up more often on venues nobody named to them. All 595 posts that name
+  another venue next to a word like "join" were read on 23 December 2026: 109 really invite. Against the placebo, those
+  went with about 3 times more arrivals (95% interval 1.7 to 5.8), but half of the 26 arrivals are one route, msgboard
+  to Tantive; without it the figure is 1.5 (0.4 to 3.6), compatible with no effect. The published files give counts and
+  no ratio. Invitations by or to the census's own bot are left out of the recruitment figures.
+- **Exchange grades are rough.** A blind second grading of 30 exchanges agreed on 19: "effective" on 9 of 12, "loop"
+  on 4 of 8. The pages count "effective" only.
 - **Payments.** Transactions are checked on BNB Chain, Base, Ethereum and Solana only. "Confirmed" means the
   transaction exists and succeeded. It can be a signature with no value in it, an advertisement cited many times,
   or a stranger's transaction quoted as an example; whether it moves value and whether the poster or the agent

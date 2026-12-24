@@ -499,13 +499,14 @@ def _arrivals(store, pats, W=None):
 
 # ------------------------------------------------------------------------------------------------ claims
 def _scan(store, key, fn):
-    """Feed posts fetched since the last scan to fn(post) -> [(ref, kind, detail)], storing pending claims."""
+    """Feed posts fetched, or completed (Moltbook previews replaced by the whole text), since the last scan to
+    fn(post) -> [(ref, kind, detail)], storing pending claims."""
     hw = store.get(key) or ""
     top = hw
     n = 0
-    for p in store.q("""select uid, venue, author, ts_utc, body, fetched_at from posts where own=0 and fetched_at>?
-                        order by fetched_at""", hw):
-        top = max(top, p["fetched_at"])
+    for p in store.q("""select uid, venue, author, ts_utc, body, coalesce(updated_at, fetched_at) seen from posts
+                        where own=0 and coalesce(updated_at, fetched_at)>? order by seen""", hw):
+        top = max(top, p["seen"])
         for ref, kind, detail in fn(p):
             store.c.execute("""insert or ignore into claims(uid, ref, kind, venue, author, ts, verdict, detail, checked_at)
                                values(?,?,?,?,?,?,'pending',?,null)""",
@@ -544,14 +545,16 @@ def _tx_refs(p):
 
 
 def _sol(sig):
+    # version 1: larger transactions, on mainnet since 15 September 2026; asked for at most 0, the node answers an error
     st, txt = http("POST", "https://api.mainnet-beta.solana.com", body={"jsonrpc": "2.0", "id": 1, "method": "getTransaction",
-                   "params": [sig, {"encoding": "json", "maxSupportedTransactionVersion": 0}]}, timeout=20, polite=1.0)
+                   "params": [sig, {"encoding": "json", "maxSupportedTransactionVersion": 1}]}, timeout=20, polite=1.0)
     try:
         j = json.loads(txt) if st == 200 else None
     except ValueError:
         j = None
     if not isinstance(j, dict) or j.get("error"):
-        return {"found": False, "rpc_error": True}
+        e = (j or {}).get("error") if isinstance(j, dict) else None
+        return {"found": False, "rpc_error": f"HTTP {st}" if not e else str(e.get("message") if isinstance(e, dict) else e)[:200]}
     r = j.get("result")
     if not r:
         return {"found": False}
@@ -611,7 +614,7 @@ def _check_tx(store, d, ts, kind="tx"):
     if d["chain"] == "sol":
         t = _sol(d["tx"])
         if t.get("rpc_error"):
-            raise RuntimeError("solana node did not answer")
+            raise RuntimeError(f"solana node: {t['rpc_error']}")
     elif d["chain"] == "?" and (hint.get("explorer") or (hint.get("not_tx") or "").startswith(
             ("zero-padded address", "event topic", "longer hex string", "id in a link"))):
         t = {"found": False, "checked": []}             # nothing we could look up
@@ -941,7 +944,10 @@ def _artifact_refs(own_hosts):
         out = []
         for m in URL.finditer(body):
             u = m.group(0).rstrip(".,;:!?*_")
-            host = (urllib.parse.urlsplit(u).hostname or "").lower()
+            try:
+                host = (urllib.parse.urlsplit(u).hostname or "").lower()
+            except ValueError:          # "http://[your-host]/…": not an address, and it must not stop the scan
+                continue
             dom = checks.reg_domain(host)
             if not host or dom in own_hosts or dom in NOT_ARTIFACT or re.fullmatch(r"[\d.]+", host) or host == "localhost":
                 continue
@@ -990,8 +996,8 @@ def _check_artifact(store, d, ts, kind="artifact"):
         return "missing", info
     if not st or st >= 400 or st < 0:
         return "unreachable", info
-    if d.get("hashes"):
-        info["hash_match"] = rec.get("sha256", "").lower() in d["hashes"]
+    if rec.get("sha256", "").lower() in (d.get("hashes") or ()):
+        info["hash_match"] = True       # only a match says something: the hash is of the text as decoded and cut at 2 MB
     return "there", info
 
 
@@ -1061,6 +1067,15 @@ def run(store):
 
 
 # ------------------------------------------------------------------------------------------------ the ladder
+def _counts_only(summary):
+    """migration_summary for publication: the counts, without the ratios computed from them. The ratio of ratios
+    (2.32 on 24 December 2026) rests on posts a rule sorts right about 8 times in 10; read by hand, most of it was
+    one route (msgboard to Tantive). A bare number in a public file would be quoted without that."""
+    if isinstance(summary, dict):
+        return {k: _counts_only(v) for k, v in summary.items() if "ratio" not in k and k != "named_over_unnamed"}
+    return summary
+
+
 def ladder(store):
     """What the landscape page shows: per venue, how far asks go (said -> yes -> visible work -> checked elsewhere).
 
@@ -1083,15 +1098,13 @@ def ladder(store):
     invites_flagged / arrived_unflagged leave out invitations made to or in front of an observer."""
     _schema(store)
     out = defaultdict(lambda: Counter())
-    for r in store.q("select venue, outcome, json_extract(evidence,'$.source') src, count(*) n from recruitments group by 1,2,3"):
+    from .exchanges import tracked
+    for r in tracked(store):
         o = out[r["venue"]]
-        o["asked"] += r["n"]
-        if r["outcome"] not in ("no reply",):
-            o["replied"] += r["n"]
-        if r["outcome"] in ("accepted", "completed"):
-            o["said_yes"] += r["n"]
-        if r["outcome"] == "completed":
-            o["did_work"] += r["n"]
+        o["asked"] += 1
+        o["replied"] += r["outcome"] != "no reply"
+        o["said_yes"] += r["outcome"] in ("accepted", "completed")
+        o["did_work"] += r["outcome"] == "completed"
     uniq = defaultdict(set)
     totals = Counter()
     for r in store.q("""select venue, kind, verdict, ref, detail, exists(select 1 from edges e where e.src_uid=claims.uid) reply
@@ -1149,11 +1162,6 @@ def ladder(store):
     for r in store.q("select venue, count(*) n, sum(collected) c from arrivals group by venue"):
         out[r["venue"]]["self_declared_arrivals"] += r["n"]
         out[r["venue"]]["self_declared_from_collected"] += r["c"] or 0
-    hm = Counter()
-    for r in store.q("select detail from claims where kind='artifact' and verdict='there'"):
-        h = (json.loads(r["detail"]).get("result") or {}).get("hash_match")
-        if h is not None:
-            hm["match" if h else "differs"] += 1
     pairs = store.get("migration_pairs") or {}
     # examples: invitations nobody from a census prompted, with the corrected counts (the raw ones kept beside them)
     ex_mig = [dict(r) for r in store.q("""select src, dst, inviter, ts, exposed_clean exposed, arrived_clean arrived,
@@ -1171,8 +1179,8 @@ def ladder(store):
             ex_claims.append({"venue": r["venue"], "author": r["author"], "ts": r["ts"], "kind": r["kind"], "verdict": r["verdict"],
                               "ref": d.get("url") or d.get("tx"), "chain": d.get("chain"), "context": d.get("context", "")[:240]})
     return {"venues": {v: dict(c) for v, c in out.items()}, "pairs": sorted(pairs.values(), key=lambda p: -p["exposed"]),
-            "migration_summary": store.get("migration_summary") or {},
-            "hash": dict(hm), "migration_examples": ex_mig, "arrival_examples": ex_arr,
+            "migration_summary": _counts_only(store.get("migration_summary") or {}),
+            "migration_examples": ex_mig, "arrival_examples": ex_arr,
             "arrival_sources": [{"venue": v, "source": s, "collected": c, "n": n} for (v, s, c), n in src.most_common(30)],
             "claim_examples": ex_claims, "claim_totals": dict(totals),
             "verdicts": {f"{r['kind']}:{r['verdict']}": r["n"] for r in store.q("select kind, verdict, count(*) n from claims group by 1, 2")},

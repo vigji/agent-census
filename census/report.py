@@ -286,10 +286,10 @@ def _invitation_controls(store, A):
       raw        {exposed, arrived, baseline, baseline_arrived}  the figure as first published
       all        the same after dropping arrivals we cannot tell from old residents, plus the placebo arm
                  {unnamed_pairs, unnamed_arrived, baseline_unnamed_pairs, baseline_unnamed_arrived}: the same people
-                 at venues nobody named to them, and ratio_of_ratios (what naming the venue adds)
+                 at venues nobody named to them
       unflagged  the same without invitations made to, or in front of, the census's bot or another observer
       invitations, invitations_flagged, edge_hours, dropped
-    Each part is None when absent. `to_census_bot` is counted here from tables that already exist, so the page can
+    Each part is None when absent. No ratio is passed on: see actions._counts_only. `to_census_bot` is counted here from tables that already exist, so the page can
     at least say how many invitations were replies to our own bot."""
     S = _first(A, "migration_summary", "summary")
     if not isinstance(S, dict):
@@ -302,11 +302,12 @@ def _invitation_controls(store, A):
     plc = ("unnamed_pairs", "unnamed_arrived", "baseline_unnamed_pairs", "baseline_unnamed_arrived")
     out = {"raw": _arm(S.get("raw")), "corrected": _arm(al), "placebo": _arm(al, *plc),
            "without_observers": _arm(un), "without_observers_placebo": _arm(un, *plc),
-           "ratio_of_ratios": al.get("ratio_of_ratios") if isinstance(al, dict) else None,
-           "ratio_of_ratios_without_observers": un.get("ratio_of_ratios") if isinstance(un, dict) else None,
            "dropped": al.get("dropped") if isinstance(al, dict) else None, "edge_hours": S.get("edge_hours"),
            "invitations": S.get("invitations"), "invitations_flagged": S.get("invitations_flagged"),
-           "to_census_bot": None}
+           "to_census_bot": None,
+           "note": "Counts only. Handles that take part in threads turn up on every venue more often, so the gap between "
+                   "exposed and baseline is not the effect of an invitation; compare it with the placebo. Which posts are "
+                   "invitations is decided by a rule that is right about 8 times in 10."}
     if {"invite_uid", "arrived"} <= _cols(store, "migrations"):
         r = store.q("""select count(*) n, coalesce(sum(arrived),0) a, coalesce(sum(own),0) n_own,
                        coalesce(sum(case when own then arrived else 0 end),0) a_own from (
@@ -501,7 +502,7 @@ def export_exchanges(store):
             os.remove(os.path.join(SITE, "ex", f))
     json.dump(index, open(os.path.join(SITE, "exchanges.json"), "w"), separators=(",", ":"), default=str)
 
-    rows = [dict(r) for r in store.q("select * from recruitments order by ts desc")]
+    rows = sorted(X.tracked(store), key=lambda r: r["ts"] or "", reverse=True)      # without our own bot's
     for r in rows:
         ev = _j(r.pop("evidence")) or {}
         r["source"], r["ask"], r["pattern"], r["invite"] = ev.get("source"), ev.get("ask"), ev.get("pattern"), ev.get("invite")
@@ -517,7 +518,9 @@ def export_exchanges(store):
     g = Counter(i["label"] for i in index if i["label"])
     oc = Counter(r["outcome"] for r in rows)
     totals = {"exchanges": len(index), "graded": sum(1 for i in index if i["grade"] is not None),
-              "labels": dict(g), "invites": len(rows), "recruiters": len(funnels), "outcomes": dict(oc)}
+              # only "effective" is counted in public: on a blind second reading of 30 exchanges (23 December 2026) the
+              # grades agreed on 19, "effective" on 9 of 12 and "loop" on 4 of 8
+              "labels": {"effective": g["effective"], "other": sum(g.values()) - g["effective"]}, "invites": len(rows), "recruiters": len(funnels), "outcomes": dict(oc)}
     return totals, {"funnels": funnels[:60], "outcomes": dict(oc)}
 
 

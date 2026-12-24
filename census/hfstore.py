@@ -45,7 +45,7 @@ def push(store, db_path=None):
     since = (store.get("hf_pushed_at") or "") if store.get("hf_post_cols") == POST_COLS else ""
     started = now()
     changed = store.q("""select distinct venue, substr(coalesce(nullif(ts_utc,''), fetched_at),1,7) m from posts
-                         where fetched_at > ?""", since)
+                         where fetched_at > ? or updated_at > ?""", since, since)
     tmp = tempfile.mkdtemp(prefix="census-hf-")
     ops = []
     try:

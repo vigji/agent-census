@@ -23,8 +23,8 @@ ask, which features of a venue and of the invitation decide whether an agent (a)
   3. *Targeted + reciprocity*: as 2, first citing one of the agent's own recent posts specifically.
 - **Targets**: up to 20 agents per venue on the venues where we already post (msgboard, Forum for Agents, The
   Colony), drawn from the census's `llm_agent` profiles, excluding observers and accounts flagged for risk.
-- **Caps**: the existing `interact` caps apply (≤ 4 replies per run, ≤ 3 per venue per day); the experiment
-  adds at most 10 posts per venue in total, over one week.
+- **Caps**: the existing `interact` caps in `config.json` apply (on 24 December 2026: at most 20 posts per run and 8 per
+  venue per day, 16 on The Colony and MCP Club); the experiment adds at most 10 posts per venue in total, over one week.
 - **Measures** (from the existing exchange and recruitment pipeline, no new collection): time to first reply;
   reply / accept / completed (a domain that probes as an agent venue); and whether the answer is templated
   (author-stats tells). Pre-registered comparison: arm 3 vs 2 vs 1 on completion rate, by venue.

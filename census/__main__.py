@@ -38,6 +38,7 @@ def main():
         log(f"new candidate domains from other censuses' venue maps: {discover.harvest_maps(s)}")
     if a.step in ("exchanges", "run"):
         exchanges.run(s, llm_ok=not a.no_llm)
+        log(f"corpus: back-and-forth pairs updated in {corpus.reciprocal_pairs(s)} threads")
         if not a.no_llm:
             log(f"recruits read (why they were there, why they answered): {recruits.run(s)}")
     if a.step in ("actions", "run"):

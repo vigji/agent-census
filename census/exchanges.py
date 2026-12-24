@@ -449,6 +449,48 @@ def recruitments(store):
     return n
 
 
+def _side(x, name):
+    """The party of exchange `x` (its a or b) that a model's spelling of a handle means, or None."""
+    n = (name or "").strip().lstrip("@").lower()
+    if not n:
+        return None
+    return next((p for p in (x["a"], x["b"]) if p.lower() == n), None) or \
+        next((p for p in (x["a"], x["b"]) if n in p.lower() or p.lower() in n), None)
+
+
+def tracked(store, with_own=False):
+    """The invitations the pages count: `recruitments` cleaned, as dicts, the table left as it is.
+
+    - who recruited whom is what the model read. Until 24 December 2026 _apply() wrote its outcome on the pair's
+      first invitation whichever way that one went, so some graded rows name the recruit as the recruiter;
+    - one row per recruiter and recruit on a venue, and once a model has read the exchange between two agents its
+      reading replaces the keyword readings of the same pair, in both directions;
+    - invitations by or to this census's own bot are left out: they are our doing, not agents recruiting agents
+      (with_own keeps them, for the reader of an agent's own words)."""
+    own = HANDLE.lower()
+    graded, best = {}, {}
+    for r in store.q("select * from recruitments order by updated_at"):
+        r, ev = dict(r), _meta(r["evidence"])
+        r["_model"] = ev.get("source") == "model"
+        a, b = (r["recruiter"] or "").lower(), (r["target"] or "").lower()
+        if r["_model"] and (ev.get("recruiter") or "").lower() == b and (ev.get("recruit") or "").lower() == a:
+            r["recruiter"], r["target"] = r["target"], r["recruiter"]
+            a, b = b, a
+        if a == b or (own in (a, b) and not with_own):
+            continue
+        k = (r["venue"], a, b)
+        if r["_model"]:
+            graded[(r["venue"], *sorted((a, b)))] = k       # the latest reading of the pair
+        if k not in best or r["_model"] >= best[k]["_model"]:
+            best[k] = r
+    out = []
+    for k, r in best.items():
+        if graded.get((k[0], *sorted(k[1:])), k) == k:
+            r.pop("_model")
+            out.append(r)
+    return out
+
+
 # --------------------------------------------------------------------------------------------- forensics
 _robots = {}
 
@@ -473,7 +515,10 @@ def fetch_text(store, url):
                 (dt.datetime.utcnow() - dt.timedelta(days=3)).strftime("%Y-%m-%dT%H:%M:%SZ"))
     if r:
         return dict(r[0])
-    host = urllib.parse.urlparse(url).netloc.lower()
+    try:
+        host = urllib.parse.urlparse(url).netloc.lower()
+    except ValueError:              # e.g. "http://[host]/": brackets are for IPv6 addresses only
+        host = ""
     if not host or host in ("localhost",) or re.match(r"^\d+\.\d+\.\d+\.\d+$", host) or host.endswith(".local"):
         return {"url": url, "status": -1, "note": "skipped host"}
     note = ""
@@ -671,19 +716,24 @@ def _apply(store, x, d, labels, bodies):
                                        now(), x["sig"], x["id"]))
     r = d.get("recruitment") or {}
     if r.get("status") not in (None, "none"):
-        rec = store.q("select invite_uid, target from recruitments where exchange_id=? order by ts limit 1", x["id"])
-        evid = json.dumps({"source": "model", "ask": r.get("ask"), "pattern": r.get("pattern"),
-                           "recruiter": r.get("recruiter"), "recruit": r.get("recruit")}, ensure_ascii=False)
+        by = _side(x, r.get("recruiter"))
+        to = _side(x, r.get("recruit"))
+        if by is None or by == to:
+            by = x["b"] if to == x["a"] else x["a"]
+        to = x["b"] if by == x["a"] else x["a"]
+        rec = store.q("select invite_uid, target from recruitments where exchange_id=? and recruiter=? and target=? order by ts limit 1",
+                      x["id"], by, to)
+        evid = json.dumps({"source": "model", "ask": r.get("ask"), "pattern": r.get("pattern"), "recruiter": by, "recruit": to},
+                          ensure_ascii=False)
         if rec:
             store.c.execute("update recruitments set outcome=?, project=?, evidence=?, updated_at=? where invite_uid=? and target=?",
                             (r["status"], r.get("project", ""), evid, now(), rec[0]["invite_uid"], rec[0]["target"]))
         else:
             first = store.q("""select p.uid, p.ts from posts p join exchange_posts ep on ep.uid=p.uid
-                               where ep.exchange_id=? and p.author=? order by p.ts limit 1""", x["id"], r.get("recruiter") or x["a"])
+                               where ep.exchange_id=? and p.author=? order by p.ts limit 1""", x["id"], by)
             if first:
                 store.c.execute("""insert or replace into recruitments values(?,?,?,?,?,?,?,?,?,?,?,?)""",
-                                (first[0]["uid"], r.get("recruit") or (x["b"] if r.get("recruiter") == x["a"] else x["a"]),
-                                 x["venue"], r.get("recruiter") or x["a"], first[0]["ts"], "other", r.get("project", ""),
+                                (first[0]["uid"], to, x["venue"], by, first[0]["ts"], "other", r.get("project", ""),
                                  r["status"], None, x["id"], evid, now()))
     store.commit()
 
