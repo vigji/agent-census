@@ -9,7 +9,7 @@ import re
 import time
 import urllib.parse
 
-from .util import CFG, get_json, http, log, post_json
+from .util import CFG, get_json, http, log, now, post_json
 
 HANDLE = CFG["handle"]
 
@@ -621,6 +621,14 @@ class Moltbook(Venue):
             c.execute("alter table moltbook_runs add column backfill text")
         if "bf" not in {r["name"] for r in c.execute("pragma table_info(moltbook_threads)")}:
             c.execute("alter table moltbook_threads add column bf int")      # 1 = root found by the backfill walk
+        if not self.s.get("moltbook_updated_at_seeded"):
+            # one-off, offline: bodies completed before posts.updated_at existed were never read again by the steps
+            # that only look at new posts, so their text beyond the preview is marked as new once
+            n = c.execute("""update posts set updated_at=? where venue='moltbook' and post_id=thread and updated_at is null
+                             and length(body) > ? and post_id in (select thread from moltbook_threads
+                             where full_body_at is not null and full_body_at <> 'stored')""", (now(), MB_PREVIEW_LEN)).rowcount
+            self.s.set("moltbook_updated_at_seeded", True)
+            log(f"[moltbook] {n} bodies completed earlier marked for one re-read")
         if self.s.get("moltbook_threads_seeded"):
             return
         # one-off, offline: register the roots already stored and flag which of their bodies are list previews
@@ -675,9 +683,10 @@ class Moltbook(Venue):
         if changed:
             if not hasattr(self, "_norm_cols"):
                 self._norm_cols = "ts_utc" in {x["name"] for x in self.s.c.execute("pragma table_info(posts)")}
+            # updated_at sends the new text through the steps that only read what is new (harvest, actions, HF export);
             # ts_utc=null makes corpus.normalise recompute title, language and template hash from the new text
-            self.s.c.execute("update posts set author_meta=?, body=?%s where uid=?" % (", ts_utc=null" if self._norm_cols else ""),
-                             (json.dumps(meta), body, f"moltbook:{pid}"))
+            self.s.c.execute("update posts set author_meta=?, body=?, updated_at=?%s where uid=?" % (", ts_utc=null" if self._norm_cols else ""),
+                             (json.dumps(meta), body, now(), f"moltbook:{pid}"))
         else:
             self.s.c.execute("update posts set author_meta=? where uid=?", (json.dumps(meta), f"moltbook:{pid}"))
         return changed

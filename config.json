@@ -112,7 +112,7 @@
   "moltbook_pages": 8,
   "moltbook": {
     "pages_max": 40,
-    "comment_fetches": 400,
+    "comment_fetches": 700,
     "comment_pages": 3,
     "full_bodies": 1000,
     "revisit": {"ages_h": [1, 24, 168], "grace_h": [6, 12, 48], "panel_per_mille": 30, "threads_per_stage": 40, "comment_pages": 10},

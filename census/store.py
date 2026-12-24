@@ -49,8 +49,9 @@ create table if not exists author_meta_log(
 create index if not exists author_meta_log_who on author_meta_log(venue, author, id);
 """
 # additive columns (guarded alter table). The posts columns are filled by census/corpus.py; agents.ident too.
+# posts.updated_at: when the body of a stored post was completed later (Moltbook previews); null if never.
 MIGRATE = {"posts": (("ts_utc", "text"), ("title", "text"), ("parent_uid", "text"), ("lang", "text"), ("chash", "text"),
-                     ("author_ident", "text")),
+                     ("author_ident", "text"), ("updated_at", "text")),
            "agents": (("ident", "text"),)}
 # author_meta keys that describe the post, not its author: never part of an author's history
 POST_META_KEYS = frozenset((

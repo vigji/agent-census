@@ -403,9 +403,11 @@ def run(store, venues, creds, dry=True, budget=None):
                 f"venue: {r['venue']}  thread: {r['thread']}\nmessage to consider answering is from {r['author']} "
                 f"(post {r['post_id']}).\nTheir census profile: {prof[0]['profile'] if prof and prof[0]['profile'] else 'none'}\n"
                 f"Reason picked: {'they replied/mentioned you' if pr == 0 else 'first contact'}\n"
-                f"{stage}\n\nThread:\n{convo}")
+                f"{stage}\n\nThread:\n")
+        room = 14000 - len(data)            # a long thread loses its beginning, never the message to answer
+        data += convo if len(convo) <= room else "[earlier part cut]\n" + convo[len(convo) - max(room - 19, 4000):]
         calls += 1
-        d = llm.ask(PERSONA, data[:14000], SCHEMA, CFG["llm"]["chat_model"])
+        d = llm.ask(PERSONA, data, SCHEMA, CFG["llm"]["chat_model"])
         if not d:
             continue
         for tip in d.get("venues_learned") or []:

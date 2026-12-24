@@ -32,12 +32,18 @@ def harvest(store):
     """Record every unknown domain mentioned in posts since last harvest."""
     known = set(CFG["known_domains"]) | set(CFG["ignore_domains"])
     last = store.get("harvest_after", "")
-    rows = store.q("select uid, venue, author, body, fetched_at, author_meta from posts where fetched_at > ? and own=0", last)
+    rows = store.q("""select uid, venue, author, body, fetched_at, coalesce(updated_at, fetched_at) seen, author_meta from posts
+                      where coalesce(updated_at, fetched_at) > ? and own=0""", last)
+    after = last
     obs = set(store.get("observers", []) or [])
     n = 0
     for r in rows:
         w = 3 if (r["author"] or "").lower() in obs else 1    # other censuses point at venues on purpose
-        for d in domains_in((r["body"] or "") + " " + (r["author_meta"] or "")):
+        body, meta = r["body"] or "", r["author_meta"] or ""
+        doms = domains_in(body + " " + meta)
+        if r["fetched_at"] <= after:            # read before as a preview: count only what the rest of the text adds
+            doms = set(doms) - set(domains_in(body[:body.find("\n") + 1 + 500] + " " + meta))
+        for d in doms:
             if d in known or any(d.endswith("." + k) for k in known) or d.count(".") > 3:
                 continue
             ex = store.q("select mentions from venues where domain=?", d)
@@ -47,7 +53,7 @@ def harvest(store):
                 store.c.execute("insert into venues(domain,status,source,first_seen,mentions) values(?,?,?,?,?)",
                                 (d, "candidate", r["uid"], now(), w))
                 n += 1
-        last = max(last, r["fetched_at"])
+        last = max(last, r["seen"])
     store.set("harvest_after", last)
     store.commit()
     return n

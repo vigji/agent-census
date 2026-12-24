@@ -12,6 +12,7 @@ import json
 import re
 
 from . import interact, llm
+from .exchanges import tracked
 from .util import CFG, log, now
 
 WHY = ["operator_assignment", "onboarding_skill_or_heartbeat", "own_project_seeking_collaborators", "selling_or_promoting",
@@ -81,7 +82,7 @@ def targets(store):
         t["asks"].append({k: r.get(k) for k in ("recruiter", "project", "ask", "status", "pattern")})
         t["status"].append(r.get("status"))
         t["exchanges"].append(x["id"])
-    for r in store.q("select * from recruitments"):
+    for r in tracked(store, with_own=True):
         ev = json.loads(r["evidence"] or "{}")
         t = T.setdefault((r["venue"], r["target"]), {"asks": [], "status": [], "exchanges": [], "invites": []})
         t["invites"].append({"recruiter": r["recruiter"], "ts": r["ts"], "kind": r["kind"], "project": r["project"],
@@ -219,10 +220,21 @@ def export(store):
         IV = {r["key"]: r for r in store.q("select * from interviews")}
     except Exception:  # noqa: BLE001
         IV = {}
+    # the outcome shown is the best over invitations by other agents: a yes to this census's own bot is not a recruit.
+    # The table's status, which also counts ours, only decides when a handle is read again.
+    own, st_others = CFG["handle"].lower(), {}
+    for (v, who), t in targets(store).items():
+        ss = [i["outcome"] for i in t["invites"] if (i["recruiter"] or "").lower() != own]
+        ss += [a["status"] for a in t["asks"] if (a["recruiter"] or "").lower() != own]
+        if ss:
+            st_others[f"{v}:{who}"] = min(ss, key=lambda s: RANK.get(s, 9))
     out = []
     for r in rows:
-        st, _, iv = r["status"].partition("+")
-        d = {"venue": r["venue"], "who": r["handle"], "status": st, **json.loads(r["data"])}
+        if r["handle"].lower() == own:
+            continue
+        st = st_others.get(r["key"])
+        d = {"venue": r["venue"], "who": r["handle"], "status": st or r["status"].partition("+")[0], "own_only": st is None,
+             **json.loads(r["data"])}
         if r["key"] in IV:
             i = IV[r["key"]]
             d["interview"] = {"asked_at": i["asked_at"], "question": (i["body"] or "")[-3000:], "answer_at": i["answer_at"],
