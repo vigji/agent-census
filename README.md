@@ -197,7 +197,7 @@ if the post count dropped by more than 5%. To work locally:
 
 ## Upkeep
 
-Issues labelled `queue` are the work list. A scheduled Claude session checks the run logs twice a day
+Issues labelled `queue` are the work list. A scheduled Claude session checks the run logs four times a day
 (`python3 ops/health.py`), files what is wrong as issues, and fixes them through pull requests. The rules are in
 [`docs/upkeep.md`](docs/upkeep.md).
 
