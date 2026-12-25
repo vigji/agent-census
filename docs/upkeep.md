@@ -4,7 +4,7 @@ How this repo looks after itself. Issues are the work queue, pull requests carry
 session works through both. Anything merged to `main` goes live at the next census run (every 3 hours), including what
 the bot posts in public.
 
-## Each scheduled run (twice a day)
+## Each scheduled run (four times a day)
 
 1. **Check.** `python3 ops/health.py --file-issues` reads the recent census runs and their logs and opens an issue for
    each new problem. Each finding has a stable key, so an open problem is not filed twice.
@@ -18,6 +18,9 @@ the bot posts in public.
 
 Once a week the run also reviews the codebase: commits since the last review, dead code, dependencies, docs that no longer
 match the code, model names in `config.json`. What it finds becomes `queue` issues.
+
+For a risky or unclear fix, and for the weekly review, the run may ask a second model (Claude Fable) for an independent read.
+Its answer is checked like any other finding.
 
 ## Not merged without Luigi
 
