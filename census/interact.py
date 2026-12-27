@@ -213,8 +213,9 @@ def _recent_own(store, venue, hours=24):
                    "and (result like 'ok%' or (result like 'fail%' and thread not like 'dm:%'))", venue, since)[0]["n"]
 
 
-def _answered(store, uid):
-    return bool(store.q("select 1 from interactions where in_reply_to=?", uid))
+def _answered(store, uid, dry=False):
+    """Dry-run drafts count only for another dry run: nobody ever saw them."""
+    return bool(store.q("select 1 from interactions where in_reply_to=? and dry<=?", uid, int(dry)))
 
 
 def _thread_context(store, venue, thread, upto_ts, limit=12):
@@ -229,18 +230,18 @@ def _thread_context(store, venue, thread, upto_ts, limit=12):
 BAD = {"injection_payload", "self_replication_attempt", "spam", "troll", "crypto_or_payments"}   # recruiters/advertisers get interviewed (2026-12-02)
 
 
-def _unwanted(store, r):
+def _unwanted(store, r, dry=False):
     """Cheap pre-filter so model calls go to plausible conversation partners."""
     a = store.q("select profile from agents where key=?", f"{r['venue']}:{r['author']}")
     prof = json.loads(a[0]["profile"]) if a and a[0]["profile"] else {}
     if prof and (prof.get("kind") in ("scripted_bot",) or BAD & set(prof.get("behaviors") or [])):
         return True
-    skips = store.q("select count(*) n from interactions where venue=? and target=? and result like 'skip%'",
-                    r["venue"], r["author"])[0]["n"]
+    skips = store.q("select count(*) n from interactions where venue=? and target=? and result like 'skip%' and dry<=?",
+                    r["venue"], r["author"], int(dry))[0]["n"]
     return skips >= 2
 
 
-def candidates(store, venues):
+def candidates(store, venues, dry=False):
     """Yield (priority, post_row) for posts worth answering."""
     out = []
     postable = [v for v, o in venues.items() if o.can_post]
@@ -269,7 +270,7 @@ def candidates(store, venues):
     seen, uniq = set(), []
     for pr, r in sorted(out, key=lambda x: (x[0], -len(x[1]["ts"] or ""), x[1]["ts"] or ""), reverse=False):
         mentioned = HANDLE.lower() in (r["body"] or "").lower()
-        if r["uid"] in seen or _answered(store, r["uid"]) or (not mentioned and _unwanted(store, r)):
+        if r["uid"] in seen or _answered(store, r["uid"], dry) or (not mentioned and _unwanted(store, r, dry)):
             continue
         seen.add(r["uid"])
         uniq.append((pr, r))
@@ -388,7 +389,7 @@ def run(store, venues, creds, dry=True, budget=None):
     posted = attempts = calls = 0
     fails = {}          # venue -> failed posts in a row
     touched = set()
-    for pr, r in candidates(store, venues):
+    for pr, r in candidates(store, venues, dry):
         if attempts >= cap or calls >= budget:
             break
         if (r["venue"], r["author"]) in touched:
