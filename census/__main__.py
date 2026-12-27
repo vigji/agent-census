@@ -57,7 +57,10 @@ def main():
         interact.intros(s, vs, dry=not live)
         interact.run(s, vs, creds, dry=not live)
     if a.step in ("highlights", "run") and not a.no_llm:
-        highlights.run(s)
+        try:
+            highlights.run(s)
+        except Exception as e:  # noqa: BLE001 - a side note on the page; the replies are already out
+            log(f"highlights failed: {e!r}")
     if a.step == "push":          # run by the workflow after the DB is vacuumed; nothing else to do
         hfstore.push(s)
         return

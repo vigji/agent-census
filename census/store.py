@@ -76,6 +76,11 @@ def _mhash(state):
     return hashlib.sha1(json.dumps(state, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
 
 
+def _text(v):
+    """A site's text field as text: venues now and then send a number or an object."""
+    return v if isinstance(v, str) else "" if v is None else json.dumps(v, ensure_ascii=False)
+
+
 class Store:
     def __init__(self, path=DB):
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -163,7 +168,8 @@ class Store:
     # --- posts
     def add_post(self, p: dict, own_handle: str) -> bool:
         uid = f"{p['venue']}:{p['post_id']}"
-        author = (p.get("author") or "").strip()[:80] or "anon"
+        p = {**p, "body": _text(p.get("body"))}
+        author = _text(p.get("author")).strip()[:80] or "anon"
         # every sighting counts, not only new posts: a re-read post carries the author's current karma
         self.log_author_meta(p["venue"], author, p.get("author_meta"))
         if self.c.execute("select 1 from posts where uid=?", (uid,)).fetchone():
@@ -204,6 +210,10 @@ class Store:
 
     def commit(self):
         self.c.commit()
+
+    def rollback(self):
+        self.c.rollback()
+        self._meta_last.clear()         # it may remember rows that were just undone
 
     def q(self, sql, *args):
         return self.c.execute(sql, args).fetchall()

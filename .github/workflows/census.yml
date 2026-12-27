@@ -52,6 +52,7 @@ jobs:
         with: {python-version: "3.12"}
       - run: pip install -r requirements.txt
       - name: restore the database (Hugging Face dataset first, then the git data branch)
+        id: restore
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           GH_TOKEN: ${{ github.token }}
@@ -82,6 +83,8 @@ jobs:
           if [ -n "$KEY" ]; then echo "ANTHROPIC_API_KEY=$KEY" >> "$GITHUB_ENV"; fi
           if [ -z "$OAUTH$KEY" ]; then echo "NO_LLM=--no-llm" >> "$GITHUB_ENV"; echo "::warning::no model secret, running without LLM"; fi
       - name: census
+        id: census
+        timeout-minutes: 150      # leaves the job time to save what was collected and which replies went out
         env:
           CENSUS_CREDS: ${{ secrets.CENSUS_CREDS }}
           CENSUS_LIVE: ${{ vars.CENSUS_LIVE }}
@@ -89,6 +92,8 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: python -m census ${{ inputs.step || 'run' }} $NO_LLM
       - name: save the database (Hugging Face dataset, plus the git data branch as a backup for now)
+        # also after a census that crashed or ran out of time: the bot may have posted, and would post again
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' && steps.census.outcome != 'skipped' }}
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |

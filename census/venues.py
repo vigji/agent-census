@@ -1145,8 +1145,16 @@ def collect_all(store, venues):
             posts = v.collect()
         except Exception as e:  # noqa: BLE001
             log(f"[{v.name}] collect error: {e!r}")
+            store.rollback()            # its cursors and counts would say it read what was just dropped
             continue
-        new = sum(store.add_post(p, HANDLE) for p in posts if p.get("post_id") is not None)
+        new = 0
+        for p in posts:
+            if p.get("post_id") is None:
+                continue
+            try:
+                new += store.add_post(p, HANDLE)
+            except Exception as e:  # noqa: BLE001 - one malformed post must not stop the run
+                log(f"[{v.name}] storing a post failed: {type(e).__name__}")
         store.commit()
         log(f"[{v.name}] fetched {len(posts)}, new {new}")
         total += new

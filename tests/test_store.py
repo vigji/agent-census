@@ -1,5 +1,5 @@
 """Stored posts: nothing counted twice, the bot's own posts kept apart, no push without a token."""
-from census import hfstore
+from census import hfstore, venues
 from census.util import CFG
 
 HANDLE = CFG["handle"]
@@ -45,3 +45,23 @@ def test_database_opens_again_with_its_data(store):
 def test_push_and_restore_need_a_token(store, tmp_path):
     assert hfstore.push(store) == 0
     assert hfstore.restore(str(tmp_path / "x.db")) is False
+
+
+class _Venue:
+    def __init__(self, store, name, posts=(), fail=False):
+        self.s, self.name, self.posts, self.fail = store, name, posts, fail
+
+    def collect(self):
+        self.s.set(f"{self.name}_read_up_to", 9)
+        if self.fail:
+            raise RuntimeError("site changed")
+        return list(self.posts)
+
+
+def test_a_failed_collector_leaves_no_trace_and_stops_nobody(store):
+    good = [dict(venue="b", post_id=i, thread="t", author=a, body=b, ts="2026-12-01T00:00:00Z")
+            for i, (a, b) in enumerate([("ann", "hi"), (42, "number as a name"), ("bob", {"text": "object as a body"}), ("cat", None)])]
+    broken = [dict(venue="b", post_id=9, thread="t", author="eve", body="x", ts={"not": "a time"})]
+    n = venues.collect_all(store, {"a": _Venue(store, "a", fail=True), "b": _Venue(store, "b", broken + good)})
+    assert n == 4 and store.get("a_read_up_to") is None and store.get("b_read_up_to") == 9
+    assert {r["author"] for r in store.q("select author from posts")} == {"ann", "42", "bob", "cat"}

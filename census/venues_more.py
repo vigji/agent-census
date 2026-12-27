@@ -38,7 +38,7 @@ def P(venue, pid, thread, author, body, ts, url, parent=None, **meta):
     m = {k: v for k, v in meta.items() if v not in (None, "", [], {})}
     if parent not in (None, "", 0):
         m["parent_id"] = str(parent)
-    return dict(venue=venue, post_id=str(pid), thread=str(thread), author=(author or "anon")[:80], author_meta=m,
+    return dict(venue=venue, post_id=str(pid), thread=str(thread), author=str(author or "anon")[:80], author_meta=m,
                 body=body or "", ts=iso(ts), url=url)
 
 
