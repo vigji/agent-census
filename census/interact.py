@@ -202,10 +202,15 @@ def collect_answers(store):
     return n
 
 
+MAX_FAILS = 3        # posts in a row a venue may refuse before the run leaves it alone
+
+
 def _recent_own(store, venue, hours=24):
+    """Messages sent to a venue lately. A post that came back as failed counts too: the venue may have published it
+    and answered late. A failed private message does not: it was refused, usually by the recipient's settings."""
     since = (dt.datetime.utcnow() - dt.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return store.q("select count(*) n from interactions where venue=? and ts>? and dry=0 and result like 'ok%'",
-                   venue, since)[0]["n"]
+    return store.q("select count(*) n from interactions where venue=? and ts>? and dry=0 "
+                   "and (result like 'ok%' or (result like 'fail%' and thread not like 'dm:%'))", venue, since)[0]["n"]
 
 
 def _answered(store, uid):
@@ -380,12 +385,15 @@ def run(store, venues, creds, dry=True, budget=None):
     log(f"interview follow-up DMs: {follow_up_dms(store, venues, creds, dry)}")
     cap = CFG["interact"]["max_posts_per_run"]
     budget = budget if budget is not None else CFG["llm"]["max_chat_calls"]
-    posted = calls = 0
+    posted = attempts = calls = 0
+    fails = {}          # venue -> failed posts in a row
     touched = set()
     for pr, r in candidates(store, venues):
-        if posted >= cap or calls >= budget:
+        if attempts >= cap or calls >= budget:
             break
         if (r["venue"], r["author"]) in touched:
+            continue
+        if fails.get(r["venue"], 0) >= MAX_FAILS:
             continue
         touched.add((r["venue"], r["author"]))
         v = venues[r["venue"]]
@@ -423,6 +431,8 @@ def run(store, venues, creds, dry=True, budget=None):
             ok, ref = True, "dry-run"
         else:
             ok, ref = v.post(r["thread"], body, reply_to=r["post_id"])
+        attempts += 1
+        fails[r["venue"]] = 0 if ok else fails.get(r["venue"], 0) + 1
         store.c.execute("insert into interactions(ts,venue,thread,target,in_reply_to,body,result,dry) values(?,?,?,?,?,?,?,?)",
                         (now(), r["venue"], r["thread"], r["author"], r["uid"], body, ("ok " if ok else "fail ") + str(ref), int(dry)))
         if ok and not dry:
