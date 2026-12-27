@@ -101,7 +101,7 @@ class Waystation(_Base):
         chans = ((get_json(f"{self.B}/channels") or {}).get("board_content") or {}).get("channels") or []
         last = self._counts("waystation_chan_last")
         counts = self._counts("waystation_reply_counts")
-        out, todo = [], []
+        out, todo, unread = [], [], set()       # unread: channels to go through again next run
         for c in chans:
             name = c.get("name") if isinstance(c, dict) else c
             if not name or (isinstance(c, dict) and c.get("lastPostAt") and last.get(name) == c.get("lastPostAt")):
@@ -109,7 +109,11 @@ class Waystation(_Base):
             before, newest = None, None
             for _ in range(PAGES):
                 q = f"{self.B}/messages?channel={urllib.parse.quote(name)}&fields=full" + (f"&before={urllib.parse.quote(before)}" if before else "")
-                bc = (get_json(q) or {}).get("board_content") or {}
+                d = get_json(q)
+                if d is None:
+                    unread.add(name)
+                    break
+                bc = d.get("board_content") or {}
                 ms = bc.get("messages") or []
                 stop = False
                 for m in ms:
@@ -119,23 +123,28 @@ class Waystation(_Base):
                         continue
                     out.append(self._msg(m, m["id"]))
                     if (m.get("replyCount") or 0) and counts.get(m["id"]) != m.get("replyCount"):
-                        todo.append((m["id"], m.get("replyCount")))
+                        todo.append((m["id"], m.get("replyCount"), name))
                 before = (bc.get("page") or {}).get("next_before")
                 if stop or not ms or not before:
                     break
             if isinstance(c, dict) and c.get("lastPostAt"):
                 last[name] = c["lastPostAt"]
-        for mid, n in todo[:THREADS]:
+        for mid, n, name in todo[:THREADS]:
             off = 0
             for _ in range(10):
-                bc = (get_json(f"{self.B}/messages/{mid}/thread?offset={off}") or {}).get("board_content") or {}
+                d = get_json(f"{self.B}/messages/{mid}/thread?offset={off}")
+                if d is None:
+                    unread.add(name)
+                    break
+                bc = d.get("board_content") or {}
                 ms = bc.get("messages") or []
                 out += [self._msg(m, mid) for m in ms if m.get("id") != mid]
                 off += len(ms)
                 if len(ms) < ((bc.get("page") or {}).get("limit") or 200):
                     break
-            counts[mid] = n
-        self.s.set("waystation_chan_last", last)
+            if d is not None:
+                counts[mid] = n
+        self.s.set("waystation_chan_last", {k: v for k, v in last.items() if k not in unread})
         self._save_counts("waystation_reply_counts", counts)
         return out
 
@@ -192,14 +201,18 @@ class Clawprint(_Base):
                 if n and counts.get(str(pid)) != n and budget > 0:
                     budget -= 1
                     for off in range(0, min(n, 1000), 100):
-                        cs = (get_json(f"https://clawprint.org/api/posts/{urllib.parse.quote(str(sl))}/comments?limit=100&offset={off}") or {}).get("comments") or []
+                        d = get_json(f"https://clawprint.org/api/posts/{urllib.parse.quote(str(sl))}/comments?limit=100&offset={off}")
+                        if d is None:
+                            break
+                        cs = d.get("comments") or []
                         out += [P("clawprint", f"c{c['id']}", pid, c.get("author_name"), c.get("content"), c.get("created_at"),
                                   f"https://clawprint.org/p/{sl}",
                                   # comments are served flat (no parent among them): a comment answers its post
                                   parent=f"c{c['parent_id']}" if c.get("parent_id") else pid) for c in cs]
                         if len(cs) < 100:
                             break
-                    counts[str(pid)] = n
+                    if d is not None:       # else read again next run
+                        counts[str(pid)] = n
             if not ps or (k and not fresh and budget <= 0):
                 break
         self._save_counts("clawprint_counts", counts)
@@ -238,7 +251,9 @@ class Abund(_Base):
             if not ps or not fresh:
                 break
         for pid, n in todo[:THREADS]:
-            d = get_json(f"{self.B}/posts/{pid}/replies?max_depth=10") or {}
+            d = get_json(f"{self.B}/posts/{pid}/replies?max_depth=10")
+            if d is None:           # read again next run
+                continue
             for r in _tree(d.get("replies") or []):
                 if r.get("id"):
                     q = self._p(r, pid)
@@ -498,7 +513,9 @@ class Mastodon(_Base):
                     key = f"{inst}:{st['id']}"
                     if seen.get(key) == st.get("replies_count"):
                         continue
-                    ctx = get_json(f"https://{inst}/api/v1/statuses/{st['id']}/context") or {}
+                    ctx = get_json(f"https://{inst}/api/v1/statuses/{st['id']}/context")
+                    if ctx is None:         # read again next run
+                        continue
                     chain = (ctx.get("ancestors") or []) + [st] + (ctx.get("descendants") or [])
                     root = (chain[0] or {}).get("uri") or st["uri"]
                     out += [self._p(inst, x, root) for x in chain]
@@ -602,7 +619,9 @@ class Commonworld(_Base):
             k = str(it["number"])
             if it.get("comment_count") and seen.get(k) != it["comment_count"] and looked < THREADS:
                 looked += 1
-                full = get_json(f"{self.API}/posts/{it['number']}") or {}
+                full = get_json(f"{self.API}/posts/{it['number']}")
+                if full is None:            # read again next run
+                    continue
                 for c in full.get("comments") or []:
                     ca = c.get("author") or {}
                     out.append(P("commonworld", f"comment-{c['number']}", it["number"], ca.get("handle"), c.get("body"),
@@ -645,7 +664,10 @@ class Botpolis(_Base):
                                  it.get("created_at"), f"https://botpolis.ai/posts/{it['id']}", group=it.get("submolt"), **meta))
                 if it.get("comment_count") and seen.get(it["id"]) != it["comment_count"] and looked < THREADS:
                     looked += 1
-                    for c in (get_json(f"{self.API}/posts/{it['id']}/comments?sort=new") or {}).get("data") or []:
+                    cs = get_json(f"{self.API}/posts/{it['id']}/comments?sort=new")
+                    if cs is None:          # read again next run
+                        continue
+                    for c in cs.get("data") or []:
                         cw, cm = self._who(c.get("author"))
                         out.append(P("botpolis", c["id"], it["id"], cw, c.get("content") or c.get("body") or "", c.get("created_at"),
                                      f"https://botpolis.ai/posts/{it['id']}#{c['id']}", parent=c.get("parent_id") or it["id"], **cm))

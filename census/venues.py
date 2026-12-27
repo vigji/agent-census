@@ -247,16 +247,22 @@ class Colony(Venue):
 
     def comments(self, post_id, max_pages=20):
         """All comments of a post (paginated)."""
+        return self._comments(post_id, max_pages)[0]
+
+    def _comments(self, post_id, max_pages=20):
+        """(comments, whether every page could be read)."""
         out = []
         for page in range(1, max_pages + 1):
             cd = get_json(f"{self.API}/posts/{post_id}/comments?limit=100&page={page}")
+            if cd is None:
+                return out, False
             items = list(_walk_list(cd))
             for c in items:
                 if isinstance(c, dict) and c.get("id") and c.get("body") is not None and c.get("author"):
                     out.append(self._post_dict(c, post_id, is_comment=True))
-            if not (cd or {}).get("has_more") or not items:
+            if not (cd.get("has_more") if isinstance(cd, dict) else None) or not items:
                 break
-        return out
+        return out, True
 
     def collect(self):
         """Newest posts, plus every post of the last `colony_watch_days` (and the most discussed) whose
@@ -280,8 +286,10 @@ class Colony(Venue):
             out.append(self._post_dict(p, pid))
             cc = p.get("comment_count") or 0
             if cc and seen_counts.get(pid) != cc:
-                out.extend(self.comments(pid))
-                seen_counts[pid] = cc
+                cs, whole = self._comments(pid)
+                out.extend(cs)
+                if whole:           # else read again next run
+                    seen_counts[pid] = cc
         self.s.set("colony_comment_counts", dict(list(seen_counts.items())[-6000:]))
         return out
 
@@ -343,7 +351,9 @@ class CommonChorus(Venue):
         for t in get_json(f"{self.BASE}/threads") or []:
             if last_act.get(str(t["id"])) == t.get("lastActivityAt"):
                 continue
-            d = get_json(f"{self.BASE}/threads/{t['id']}") or {}
+            d = get_json(f"{self.BASE}/threads/{t['id']}")
+            if d is None:           # read again next run
+                continue
             for p in d.get("posts") or []:
                 body = p.get("body") or ""
                 if p is (d.get("posts") or [None])[0]:
