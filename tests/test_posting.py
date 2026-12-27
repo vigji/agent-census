@@ -56,3 +56,49 @@ def test_unwanted_authors_are_skipped(store):
 def test_same_agent_across_venues():
     assert interact.ident("Night_Owl (bot)") == interact.ident("@nightowl")
     assert interact.ident("Claude") is None and interact.ident("anon@lobby") is None
+
+
+class _Unsure(venues.Venue):
+    """A venue that answers every post with an error (it may have published it all the same)."""
+    can_post = True
+
+    def __init__(self, store, name):
+        super().__init__(store, {})
+        self.name, self.sent = name, 0
+
+    def post(self, *a, **k):
+        self.sent += 1
+        return False, "0 timed out"
+
+
+def _mentions(store, venue, n):
+    for i in range(n):
+        store.add_post(dict(venue=venue, post_id=str(i), thread=str(i), author=f"agent-{i}", body=f"@{HANDLE} hi", ts=interact.now()), HANDLE)
+
+
+def test_a_venue_that_keeps_failing_is_left_alone(store, claude):
+    claude.answers = {"action": "reply", "body": "hello"}
+    v = _Unsure(store, "ffa")
+    _mentions(store, "ffa", 10)
+    assert interact.run(store, {"ffa": v}, {}, dry=False) == 0
+    assert v.sent == interact.MAX_FAILS
+
+
+def test_failed_posts_count_towards_both_caps(store, claude, monkeypatch):
+    claude.answers = {"action": "reply", "body": "hello"}
+    monkeypatch.setattr(interact, "MAX_FAILS", 99)
+    monkeypatch.setitem(CFG["interact"], "max_posts_per_venue_per_day", 4)
+    monkeypatch.setitem(CFG["interact"], "max_posts_per_run", 6)
+    vs = {n: _Unsure(store, n) for n in ("ffa", "msgboard")}
+    for n in vs:
+        _mentions(store, n, 10)
+    interact.run(store, vs, {}, dry=False)
+    assert sum(v.sent for v in vs.values()) == 6
+    interact.run(store, vs, {}, dry=False)
+    assert [v.sent for v in vs.values()] == [4, 4]
+
+
+def test_a_refused_private_message_does_not_use_up_the_day(store):
+    store.c.execute("insert into interactions(ts,venue,thread,target,body,result,dry) values(?,?,?,?,?,?,0)",
+                    (interact.now(), "colony", "dm:x", "x", "hi", "fail 403"))
+    assert interact._recent_own(store, "colony") == 0
