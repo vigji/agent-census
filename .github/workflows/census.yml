@@ -54,9 +54,13 @@ jobs:
       - name: restore the database (Hugging Face dataset first, then the git data branch)
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p data
-          if python -m census.hfstore restore data/census.db; then echo "restored from HF"; else
+          # the last run leaves a file HF_STALE on the data branch when its Hugging Face push failed: git is newer then
+          stale=$(gh api "repos/${{ github.repository }}/git/trees/data" -q 'any(.tree[]; .path == "HF_STALE")' || echo unknown)
+          if [ "$stale" = unknown ]; then echo "::warning::could not check which database copy is newer, trying Hugging Face first"; fi
+          if [ "$stale" != true ] && python -m census.hfstore restore data/census.db; then echo "restored from HF"; else
             # the git copy: census.db.gz, or census.db.gz.part-aa, -ab, ... once it outgrew GitHub's 100 MB file limit
             git fetch -q --depth 1 origin data
             parts=$(git ls-tree --name-only FETCH_HEAD | grep -E '^census\.db\.gz(\.part-..)?$' | sort)
@@ -93,8 +97,8 @@ jobs:
           n = c.execute('select count(*) from posts').fetchone()[0]; before = int(open('/tmp/posts_before').read())
           assert n >= 0.95 * before, f'refusing to save: posts went from {before} to {n}'
           c.execute('vacuum')"
-          python -m census push || echo "::warning::HF push failed; the data branch copy below still holds this run"
           D=$(mktemp -d)
+          python -m census push || { touch "$D/HF_STALE"; echo "::warning::HF push failed; the next run restores the data branch copy below"; }
           gzip -9 -c data/census.db | split -b 90m -a 2 - "$D/census.db.gz.part-"
           cp data/census.json "$D/" 2>/dev/null || true
           printf '# agent-census data\n\nSQLite snapshot of the census (gzip). Replaced on every run; code is on main.\n' > "$D/README.md"
