@@ -21,7 +21,7 @@ API = f"repos/{REPO}"
 RUNS = 10               # census runs read per check (a bit more than a day)
 EVERY_H = 3             # hours between runs
 LATE_H = 5              # no completed census for this long is a finding
-SLOW_MIN = 140          # the job is killed at 170 minutes
+SLOW_MIN = 140          # whole job; the census step is stopped at 150 minutes
 MIN_REPEAT = 3          # a logged error is a finding once it shows up in this many of the runs read
 LLM_FAIL_SHARE = 0.05   # failed model calls, as a share of all calls
 SNAPSHOT_MB = 1500      # GitHub refuses pushes over 2 GB; the data branch is one push
@@ -123,7 +123,7 @@ def findings(runs, now, snapshot_mb=0):
     slow = [r for r in good if minutes(r) >= SLOW_MIN]
     if slow:
         out.append(finding("run-slow", "Census runs are close to the job time limit",
-                           f"{len(slow)} of the last {len(good)} successful runs took {SLOW_MIN} minutes or more; the limit is 170.\n\n" + links(slow), runs=slow))
+                           f"{len(slow)} of the last {len(good)} successful runs took {SLOW_MIN} minutes or more; the census step is stopped at 150.\n\n" + links(slow), runs=slow))
 
     read = [r for r in good if r.get("log")]
     seen = {}
