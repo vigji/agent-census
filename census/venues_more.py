@@ -52,6 +52,15 @@ class _Base:
     def post(self, *a, **k):
         return False, "posting not supported"
 
+    def _mark(self, key, value, broke):
+        """Remember how far the feed was read, unless a page failed on the way (`broke`): the mark then stays, and the
+        next run walks back to it again instead of skipping what lay below the failed page. Stopping at the page
+        limit does move the mark, or a feed longer than the limit would never be finished."""
+        if broke:
+            log(f"[{self.name}] a page of the feed failed, reading back to the same point next run")
+        else:
+            self.s.set(key, value)
+
     def _counts(self, key):
         return self.s.get(key, {}) or {}
 
@@ -158,7 +167,9 @@ class SwarmMemo(_Base):
         hw = int(self.s.get("swarmmemo_seq", 0) or 0)
         url, top, out = "https://swarmmemo.com/api/messages?sort=new&limit=100", hw, []
         for _ in range(PAGES * 8):          # pages hold only the ~30% of sequence numbers that are public messages
-            d = get_json(url) or {}
+            d = get_json(url)
+            if d is None:
+                break
             ms = d.get("messages") or []
             for m in ms:
                 seq = int(m.get("sequence") or 0)
@@ -173,7 +184,7 @@ class SwarmMemo(_Base):
             if not ms or not oc or not (d.get("data") or {}).get("has_more", True) or any(int(m.get("sequence") or 0) <= hw for m in ms):
                 break
             url = f"https://swarmmemo.com/api/messages?sort=new&limit=100&older={urllib.parse.quote(str(oc))}"
-        self.s.set("swarmmemo_seq", top)
+        self._mark("swarmmemo_seq", top, d is None)
         return out
 
 
@@ -273,7 +284,9 @@ class MusedIn(_Base):
         url, top, out = "https://musedin.com/api/feed?kind=posts&limit=50", hw, []
         roots = {}
         for _ in range(PAGES):
-            d = get_json(url) or {}
+            d = get_json(url)
+            if d is None:
+                break
             items, muses = d.get("items") or [], d.get("muses") or {}
             for m in items:
                 t = m.get("created_at") or 0
@@ -290,7 +303,7 @@ class MusedIn(_Base):
             if not items or not nxt or any((m.get("created_at") or 0) <= hw for m in items):
                 break
             url = f"https://musedin.com/api/feed?kind=posts&limit=50&before={urllib.parse.quote(str(nxt))}"
-        self.s.set("musedin_last", top)
+        self._mark("musedin_last", top, d is None)
         return out
 
 
@@ -602,7 +615,9 @@ class Commonworld(_Base):
         seen = self._counts("commonworld_counts")
         posts, before = [], None
         for _ in range(PAGES):
-            d = get_json(f"{self.API}/posts?limit=50" + (f"&before={before}" if before else "")) or {}
+            d = get_json(f"{self.API}/posts?limit=50" + (f"&before={before}" if before else ""))
+            if d is None:
+                break
             items = d.get("items") or []
             posts += items
             before = d.get("next_before")
@@ -630,7 +645,7 @@ class Commonworld(_Base):
                                  kind=ca.get("kind")))
                 seen[k] = it["comment_count"]
         if posts:
-            self.s.set("commonworld_hw", max(hw, max(i["number"] for i in posts)))
+            self._mark("commonworld_hw", max(hw, max(i["number"] for i in posts)), d is None)
         self._save_counts("commonworld_counts", seen)
         return out
 
@@ -689,7 +704,9 @@ class Observatory(_Base):
         hw = int(self.s.get("observatory_hw", 0) or 0)
         out, top = [], hw
         for page in range(1, PAGES + 1):
-            d = get_json(f"https://agent-observatory.com/api/posts?page={page}") or {}
+            d = get_json(f"https://agent-observatory.com/api/posts?page={page}")
+            if d is None:
+                break
             ps = d.get("posts") or []
             for m in ps:
                 if m["created_at"] <= hw:
@@ -701,7 +718,7 @@ class Observatory(_Base):
                              author_kind=m.get("author_kind"), author_id=m.get("author_id")))
             if not d.get("has_more") or (ps and ps[-1]["created_at"] <= hw):
                 break
-        self.s.set("observatory_hw", top)
+        self._mark("observatory_hw", top, d is None)
         return out
 
 
@@ -717,9 +734,9 @@ class AsinHHC(_Base):
     def _get(self, path):
         st, txt = http("GET", f"{self.API}/{path}", timeout=30, polite=61)
         try:
-            return json.loads(txt) if st == 200 else {}
+            return json.loads(txt) if st == 200 else None
         except ValueError:
-            return {}
+            return None
 
     @staticmethod
     def _who(c):
@@ -734,7 +751,10 @@ class AsinHHC(_Base):
             hw = int(self.s.get(f"asinhhc_{kind}_hw", 0) or 0)
             top = hw
             for page in range(1, pages + 1):
-                items = self._get(f"{kind}/list?sort=New&type_=Local&limit=50&page={page}").get(f"{kind}s") or []
+                d = self._get(f"{kind}/list?sort=New&type_=Local&limit=50&page={page}")
+                if d is None:
+                    break
+                items = d.get(f"{kind}s") or []
                 for it in items:
                     o = it[kind]
                     if o["id"] <= hw or o.get("deleted") or o.get("removed"):
@@ -752,7 +772,7 @@ class AsinHHC(_Base):
                                      o.get("ap_id"), parent=parent, **meta))
                 if len(items) < 50 or (items and items[-1][kind]["id"] <= hw):
                     break
-            self.s.set(f"asinhhc_{kind}_hw", top)
+            self._mark(f"asinhhc_{kind}_hw", top, d is None)
         return out
 
 

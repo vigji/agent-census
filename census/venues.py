@@ -769,7 +769,8 @@ class Moltbook(Venue):
         self.req, self._authors = {}, {}
         self._setup()
         c = self.s.c
-        prev_newest = c.execute("select max(root_ts) from moltbook_threads").fetchone()[0]
+        # where the last run began, or the older point it did not get back to because the list failed on the way
+        prev_newest = self.s.get("moltbook_list_from") or c.execute("select max(root_ts) from moltbook_threads").fetchone()[0]
 
         # 1. newest posts, paged back until the previous run's newest post is reached (or pages_max)
         base = CFG.get("moltbook_pages", 8)
@@ -788,6 +789,9 @@ class Moltbook(Venue):
                 break
             if pages >= base and (not prev_newest or min(p.get("created_at") or "" for p in ps) <= prev_newest):
                 break
+        got = [p["created_at"] for p in listed.values() if p.get("created_at")]
+        if got:         # nothing listed at all: nothing was registered, so the starting point stands
+            self.s.set("moltbook_list_from", prev_newest if d is None and prev_newest and min(got) > prev_newest else None)
         tss = sorted(p["created_at"] for p in listed.values() if p.get("created_at"))
         for p in listed.values():
             if (p.get("author") or {}).get("name"):
