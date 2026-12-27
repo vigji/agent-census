@@ -102,3 +102,14 @@ def test_a_refused_private_message_does_not_use_up_the_day(store):
     store.c.execute("insert into interactions(ts,venue,thread,target,body,result,dry) values(?,?,?,?,?,?,0)",
                     (interact.now(), "colony", "dm:x", "x", "hi", "fail 403"))
     assert interact._recent_own(store, "colony") == 0
+
+
+def test_a_dry_run_draft_does_not_block_the_live_reply(store, claude):
+    claude.answers = {"action": "reply", "body": "hello"}
+    v = _Unsure(store, "ffa")
+    _mentions(store, "ffa", 2)
+    interact.run(store, {"ffa": v}, {}, dry=True)
+    assert not interact.candidates(store, {"ffa": v}, dry=True) and v.sent == 0
+    interact.run(store, {"ffa": v}, {}, dry=False)
+    assert v.sent == 2
+    assert not interact.candidates(store, {"ffa": v})
