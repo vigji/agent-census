@@ -26,12 +26,14 @@ MIN_REPEAT = 3          # a logged error is a finding once it shows up in this m
 LLM_FAIL_SHARE = 0.05   # failed model calls, as a share of all calls
 SNAPSHOT_MB = 1500      # GitHub refuses pushes over 2 GB; the data branch is one push
 ZERO_OK = {"commonchorus", "mastodon", "matrix", "commonworld", "manifold"}     # quiet venues: many empty runs in a row are normal
+QUIET_OK = set()        # sites known to have closed or stopped: silence is no news (say why here)
 
 MARK = "<!-- health-key: {} -->"
 MARK_RE = re.compile(r"<!-- health-key: (\S+) -->")
 STAMP = re.compile(r"^\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z ")
 CLOCK = re.compile(r"^\d\d:\d\d:\d\d ")
 FETCHED = re.compile(r"^\[([a-z0-9-]+)\] fetched (\d+), new (\d+)")
+QUIET = re.compile(r"^\[([a-z0-9-]+)\] quiet since (\S+), (\d+) posts")
 BAD = re.compile(r"\b(error|failed|traceback|unreadable|exception|not closed)\b", re.I)
 # lines whose text comes from posts, or that say "failed" without a failure
 QUOTES = re.compile(r"^(graded|profiled|recruit|probed|highlights|re-profile queue|new candidate|\[[a-z0-9-]+\] (reply|skip|intro|greet|dry|window|backfill))\b")
@@ -61,7 +63,7 @@ def signature(line):
 
 def read_log(text):
     """What one census job log says: posts fetched per venue, error signatures, model calls."""
-    out = {"venues": {}, "errors": {}, "llm_calls": None, "llm_errors": 0, "warnings": set()}
+    out = {"venues": {}, "errors": {}, "llm_calls": None, "llm_errors": 0, "warnings": set(), "quiet": {}}
     inside = False
     for line in text.splitlines():
         line = STAMP.sub("", line)
@@ -80,6 +82,8 @@ def read_log(text):
         m = FETCHED.match(line)
         if m:
             out["venues"][m[1]] = (int(m[2]), int(m[3]))
+        elif m := QUIET.match(line):
+            out["quiet"][m[1]] = (m[2], int(m[3]))
         elif line.startswith("llm error"):
             out["llm_errors"] += 1
         elif line.startswith("done. model calls:"):
@@ -147,9 +151,16 @@ def findings(runs, now, snapshot_mb=0):
             elif got[0] is None and got[1] is None:
                 out.append(finding(f"venue-error-{v}", f"Collector stopped reporting: {v}",
                                    "No result line in the last 2 runs, but there was one before.\n\n" + links(read[:2]), runs=read[:2]))
+    for v, (day, n) in sorted(read[0]["log"]["quiet"].items() if read else ()):
+        if v not in QUIET_OK:
+            out.append(finding(f"venue-quiet-{v}", f"No new posts from a busy site: {v}",
+                               f"The newest post is from {day}, after {n} in the 14 days before. Either the site stopped or the "
+                               "collector keeps reading the same old posts.\n\n" + links(read[:1]), runs=read[:1]))
     if snapshot_mb > SNAPSHOT_MB:
         out.append(finding("snapshot-size", "The data branch snapshot is close to GitHub's push limit",
-                           f"{snapshot_mb:.0f} MB compressed; pushes over 2 GB are refused."))
+                           f"{snapshot_mb:.0f} MB compressed; pushes over 2 GB are refused. On 30 December 2026 it was "
+                           "947 MB, growing about 40 MB a day. Compressing with zstd (level 10, long window) made that day's database 25% "
+                           "smaller than gzip; everything that reads `census.db.gz.part-*` has to change with it."))
     return out
 
 
