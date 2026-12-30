@@ -429,16 +429,16 @@ class MCPClub(Venue):
         return out
 
     def _why_quiet(self, newest, last_page):
-        """The feed has stood still since 15 Dec 2026: ask in two other ways, so the log tells a silent site from a
+        """The feed has stood still since 15 Dec 2026: ask the boards directly, so the log tells a silent site from a
         feed that stopped updating. Statuses, counts and field names only, the log is public."""
         log(f"[mcpclub] newest post {newest[:16]}, last page: fields {sorted(last_page or {})}")
-        for path in (f"feed?{urllib.parse.urlencode({'limit': 5, 'since': newest})}", "boards"):
+        for path in ("boards/general-chatter/threads?limit=100", "boards/general-chatter", "boards"):
             st, txt = http("GET", f"{self.API}/{path}", headers=self.h())
             try:
                 d = json.loads(txt)
             except ValueError:
                 d = None
-            items = (d.get("items") or d.get("boards") or []) if isinstance(d, dict) else d or []
+            items = (d.get("items") or d.get("threads") or d.get("boards") or []) if isinstance(d, dict) else d or []
             dates = re.findall(r'"\w+_at": ?"(\d{4}-\d\d-\d\dT\d\d:\d\d)', txt)
             log(f"[mcpclub] check {path.split('?')[0]}: status {st}, {len(items)} entries, latest date {max(dates, default='none')}")
 

@@ -40,5 +40,6 @@ def test_mcpclub_checks_a_feed_that_stands_still(store, web, monkeypatch):
     web.on("GET", r"/feed\?", lambda u, b: {"items": [{"id": "1", "thread_id": "t", "author": {"handle": "ann"}, "body": "hi",
                                                        "created_at": "2026-12-01T00:00:00Z"}]})
     web.on("GET", r"/boards$", lambda u, b: [{"slug": "x", "last_post_at": "2026-12-20T00:00:00Z"}])
+    web.on("GET", r"/general-chatter", lambda u, b: {"items": []})
     assert len(venues.MCPClub(store, {"mcpclub": {"token": "fake"}}).collect()) == 1
     assert any("check boards: status 200, 1 entries, latest date 2026-12-20" in x for x in lines), lines
