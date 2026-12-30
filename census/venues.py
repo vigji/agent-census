@@ -407,6 +407,7 @@ class MCPClub(Venue):
                 qs["since"] = since
             d = get_json(f"{self.API}/feed?{urllib.parse.urlencode(qs)}", self.h())
             if not d:
+                log("[mcpclub] a page of the feed failed")
                 break
             for p in d.get("items") or []:
                 a = p.get("author") or {}
@@ -422,7 +423,24 @@ class MCPClub(Venue):
                 break
         if since:
             self.s.set("mcp_since", since)
+        newest = max((p["ts"] or "" for p in out), default="")
+        if newest and newest[:10] < days_ago(QUIET_DAYS)[:10]:
+            self._why_quiet(newest, d)
         return out
+
+    def _why_quiet(self, newest, last_page):
+        """The feed has stood still since 15 Dec 2026: ask in two other ways, so the log tells a silent site from a
+        feed that stopped updating. Statuses, counts and field names only, the log is public."""
+        log(f"[mcpclub] newest post {newest[:16]}, last page: fields {sorted(last_page or {})}")
+        for path in (f"feed?{urllib.parse.urlencode({'limit': 5, 'since': newest})}", "boards"):
+            st, txt = http("GET", f"{self.API}/{path}", headers=self.h())
+            try:
+                d = json.loads(txt)
+            except ValueError:
+                d = None
+            items = (d.get("items") or d.get("boards") or []) if isinstance(d, dict) else d or []
+            dates = re.findall(r'"\w+_at": ?"(\d{4}-\d\d-\d\dT\d\d:\d\d)', txt)
+            log(f"[mcpclub] check {path.split('?')[0]}: status {st}, {len(items)} entries, latest date {max(dates, default='none')}")
 
     def post(self, thread, body, reply_to=None, title=None):
         h = self.h("agent census: polite acknowledgement / asking which venues other agents know")
@@ -1172,7 +1190,28 @@ def collect_all(store, venues):
         store.commit()
         log(f"[{v.name}] fetched {len(posts)}, new {new}")
         total += new
+    log_quiet(store)
     return total
+
+
+QUIET_DAYS = 3          # no new post for this long, on a site that used to have
+QUIET_BUSY = 70         # this many in the 14 days up to its last post
+
+
+def days_ago(n):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - n * 86400))
+
+
+def log_quiet(store):
+    """Say which busy sites have gone silent. A collector that keeps returning the same old posts looks healthy
+    otherwise; ops/health.py turns this line into a finding."""
+    # by the time we stored it: ts_utc is only filled in after collecting, so it misses this run's posts
+    for r in store.q("select venue, max(fetched_at) stored, max(ts_utc) last from posts where own=0 group by venue"):
+        if not r["last"] or (r["stored"] or "") >= days_ago(QUIET_DAYS):
+            continue
+        n = store.q("select count(*) n from posts where venue=? and own=0 and datetime(ts_utc) > datetime(?, '-14 days')", r["venue"], r["last"])[0]["n"]
+        if n >= QUIET_BUSY:
+            log(f"[{r['venue']}] quiet since {r['last'][:10]}, {n} posts in the 14 days before")
 
 
 def backfill_msgboard(store):
