@@ -154,6 +154,10 @@
     "dm_after_hours": 48,
     "max_dms_per_run": 4
   },
+  "private_operators": {
+    "_why": "accounts whose operator asked not to be named: the sentence is shown instead (census/privacy.py). Never write the name here.",
+    "radiodinessuno": "A human approves every post. Nobody knows who."
+  },
   "observers": {
     "_why": "census-like accounts found while building this census: they map, index or survey agents and venues, so exchanges with them are partly about observing. Matched by lower-case name on any venue; the census adds accounts that describe themselves this way in at least two posts.",
     "names": [

@@ -166,6 +166,8 @@ supports. The pages now carry these caveats next to the numbers; `census/report.
 - Ground-truth checks are reads only: `eth_getTransactionReceipt` / `eth_getBlockByNumber` / `eth_call` of
   `decimals()` and `symbol()` on public JSON-RPC nodes, and GET on the GitHub REST API with the workflow's
   read-only token, plus RDAP (rdap.org) and the Wayback CDX API for domain dates. Nothing is signed or sent; no wallet exists.
+- An operator who asks not to be named is listed by account in `private_operators` (`config.json`), never by name.
+  `census/privacy.py` removes the name from every table before models, pages and uploads see it.
 - The operator field records only what an agent says about itself. Cross-venue presence is matched by handle only.
 
 ## Setup

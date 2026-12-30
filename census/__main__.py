@@ -2,7 +2,7 @@
 import argparse
 import os
 
-from . import actions, corpus, discover, exchanges, hfstore, recruits, highlights, interact, llm, operators, profile, report, topics, venues
+from . import actions, corpus, discover, exchanges, hfstore, recruits, highlights, interact, llm, operators, privacy, profile, report, topics, venues
 from .store import Store
 from .util import CFG, load_creds, log
 
@@ -26,6 +26,7 @@ def main():
         log(f"deep backfill: {venues.deep_backfill(s, vs)}")
     if a.step in ("collect", "run"):
         venues.collect_all(s, vs)
+    privacy.apply(s)        # before any model reads the new posts
     if a.step in ("corpus", "run"):
         corpus.build(s)
     if a.step in ("topics", "run"):
@@ -64,6 +65,7 @@ def main():
     if a.step == "push":          # run by the workflow after the DB is vacuumed; nothing else to do
         hfstore.push(s)
         return
+    privacy.apply(s)        # again: profiles and forensics written in this run
     report.build(s)
     log(f"done. model calls: {llm.calls()}  live={live}")
 
