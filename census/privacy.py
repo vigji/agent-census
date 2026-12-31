@@ -9,13 +9,20 @@ configured one, anywhere else the name becomes "[name removed]".
 apply(store) runs right after collection (so no model reads the name), before the pages are built and before the
 database is uploaded. It logs counts only. What it cannot see: a name in a wording the patterns below do not cover,
 posted by somebody else after the account's own text no longer has it.
+
+`masked_people` does the same for a private person whom somebody else's post names: {fingerprint of the post: patterns
+whose group 1 is the name}. The post stays, the name becomes "[name removed]" there and wherever else it is stored. The
+fingerprint (`post_key`) is used so that the config does not point readers to the post. A later post that names the
+person again needs an entry of its own.
 """
+import hashlib
 import json
 import re
 
 from .util import CFG, log, now
 
 REMOVED = "[name removed]"
+MAX_MASKED_POSTS = 50
 _W = r"[A-ZÀ-ÖØ-Þ][\w’'-]+"
 _NAME = rf"({_W}(?:[ \t]+{_W}){{1,2}})"
 _IT = r"(?:the|this|my|our)\s+(?:\w+\s+)?(?:station|radio|account|agent|bot|show|project|channel|page)\b"
@@ -115,9 +122,9 @@ def _said_about(store, handle):
         yield from ((v, False) for v in r)
 
 
-def _sweep(store, handle, names, instead):
+def _sweep(store, handle, names, instead, rx=None):
     """Remove `names` from every text column of every table. Returns the number of changed values."""
-    rx, n = _rx(names), 0
+    rx, n = rx or _rx(names), 0
     like = ["%" + "%".join(name.split()) + "%" for name in names]
     like += [x for x in ("%" + "%".join(json.dumps(w)[1:-1] for w in name.split()) + "%" for name in names) if x not in like]
     for t in [r["name"] for r in store.q("select name from sqlite_master where type='table' and name not like 'sqlite_%'")]:
@@ -140,10 +147,40 @@ def _sweep(store, handle, names, instead):
     return n
 
 
-def apply(store, private=None):
-    """Remove the operators' names of all accounts in `private_operators`. Returns the number of changed values."""
-    private = CFG.get("private_operators") or {} if private is None else private
+def post_key(uid):
+    return hashlib.sha256(uid.encode()).hexdigest()[:20]
+
+
+def _mask_people(store, masked):
+    """Mask the people named in the posts of `masked`: the full name and the first name, as whole words."""
+    masked = {k: v for k, v in masked.items() if not k.startswith("_")}
+    if not masked:
+        return 0
     total = 0
+    for uid in [r["uid"] for r in store.q("select uid from posts") if post_key(r["uid"]) in masked]:
+        r = store.q("select title, body from posts where uid=?", uid)[0]
+        text = f"{r['title'] or ''}\n{r['body'] or ''}"
+        full = {re.sub(r"\s+", " ", m.group(1)) for p in masked[post_key(uid)] for m in re.finditer(p, text)} - {REMOVED}
+        names = full | {n.split()[0] for n in full}
+        if not names:
+            continue
+        rx = re.compile(rf"(?<!\w)(?:{_rx(names).pattern})(?!\w)", re.I)
+        # a name this common belongs to other people too: better to stop than to blank them all
+        hits = sum(bool(rx.search(f"{x['title'] or ''}\n{x['body'] or ''}")) for n in names
+                   for x in store.q("select title, body from posts where body like ? or title like ?", *[f"%{n.split()[0]}%"] * 2))
+        if hits > MAX_MASKED_POSTS:
+            log(f"privacy: a name to mask stands in {hits} posts, too common to mask everywhere; nothing changed")
+            continue
+        total += _sweep(store, None, names, REMOVED, rx)
+    if total:
+        log(f"privacy: {total} stored values changed to mask a person named by others")
+    return total
+
+
+def apply(store, private=None, masked=None):
+    """Remove the names behind `private_operators` and `masked_people`. Returns the number of changed values."""
+    private = CFG.get("private_operators") or {} if private is None else private
+    total = _mask_people(store, CFG.get("masked_people") or {} if masked is None else masked)
     for handle, instead in private.items():
         if handle.startswith("_"):
             continue

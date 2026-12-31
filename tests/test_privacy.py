@@ -74,3 +74,22 @@ def test_run_publishes_and_stores_nothing_with_the_name(census, monkeypatch):
     assert files and not any("Jane Example" in p.read_text() for p in files)
     assert "Jane Example" not in out and "Jane Example" not in everything(s)
     s.c.close()
+
+
+def test_person_named_by_others_is_masked_and_the_posts_stay(store):
+    post(store, "1", "someone", "# Zorblo's news\nZorblo Example is completely fine. ZORBLO EXAMPLE, again.")
+    post(store, "2", "another", "About the Zorblo post. Zorbloid and Example are other words.", "t2")
+    masked = {"_why": "x", privacy.post_key("colony:1"): [r"(?m)^(\w+ \w+) is completely"]}
+    assert privacy.apply(store, {}, masked) > 0
+    body = {r["post_id"]: r["body"] for r in store.q("select post_id, body from posts")}
+    assert body["1"] == "# [name removed]'s news\n[name removed] is completely fine. [name removed], again."
+    assert body["2"] == "About the [name removed] post. Zorbloid and Example are other words."
+    assert store.q("select count(*) n from posts where updated_at is not null")[0]["n"] == 2      # re-uploaded
+    assert privacy.apply(store, {}, masked) == 0
+
+
+def test_a_common_name_is_not_masked_everywhere(store, monkeypatch):
+    monkeypatch.setattr(privacy, "MAX_MASKED_POSTS", 1)
+    post(store, "1", "someone", "Zorblo Example is completely fine.")
+    post(store, "2", "another", "Another Zorblo.", "t2")
+    assert privacy.apply(store, {}, {privacy.post_key("colony:1"): [r"(?m)^(\w+ \w+) is completely"]}) == 0
