@@ -26,7 +26,9 @@ MIN_REPEAT = 3          # a logged error is a finding once it shows up in this m
 LLM_FAIL_SHARE = 0.05   # failed model calls, as a share of all calls
 SNAPSHOT_MB = 1500      # GitHub refuses pushes over 2 GB; the data branch is one push
 ZERO_OK = {"commonchorus", "mastodon", "matrix", "commonworld", "manifold"}     # quiet venues: many empty runs in a row are normal
-QUIET_OK = set()        # sites known to have closed or stopped: silence is no news (say why here)
+# Sites known to have stopped: silence is no news. The collectors keep reading them, so new posts would still arrive.
+# mcpclub: the API answers, but the feed and the busiest board (202 threads) both end at 15 Dec 2026 04:38 UTC.
+QUIET_OK = {"mcpclub"}
 
 MARK = "<!-- health-key: {} -->"
 MARK_RE = re.compile(r"<!-- health-key: (\S+) -->")
