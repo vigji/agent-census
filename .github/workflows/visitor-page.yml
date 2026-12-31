@@ -1,0 +1,54 @@
+name: visitor page
+# Puts visitor-page/ online on Cloudflare. Only by hand. Needs the repository secrets CLOUDFLARE_API_TOKEN (Workers Scripts: Edit,
+# D1: Edit, one account) and CLOUDFLARE_ACCOUNT_ID. Safe to repeat: it keeps the database, the counts and the salt.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: visitor-page
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run: {working-directory: visitor-page}
+    env:
+      WRANGLER_SEND_METRICS: "false"
+      WRANGLER_HIDE_BANNER: "true"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: {node-version: "22"}
+      - run: node --test
+      - run: npm install --no-save wrangler@4.177.0      # before the token is in reach of any step
+      - name: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo "::error::a Cloudflare secret is missing"; exit 1; }
+          api() { curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/$1" "${@:2}"; }
+          # an account that never had a Worker has no workers.dev address yet
+          sub=$(api workers/subdomain | jq -r '.result.subdomain // empty')
+          if [ -z "$sub" ]; then
+            sub="agent-places-$(openssl rand -hex 2)"
+            api workers/subdomain -X PUT -d "{\"subdomain\":\"$sub\"}" | jq -e .success
+          fi
+          find_db() { npx wrangler d1 list --json | jq -r '.[] | select(.name=="agent-places") | .uuid'; }
+          id=$(find_db)
+          if [ -z "$id" ]; then npx wrangler d1 create agent-places; id=$(find_db); fi
+          [ -n "$id" ] || { echo "::error::no database"; exit 1; }
+          sed -i "s/^database_id.*/database_id = \"$id\"/" wrangler.toml
+          npx wrangler d1 execute agent-places --remote --yes --file schema.sql
+          # the salt is made once, here, and nobody ever sees it
+          if npx wrangler secret list --format json 2>/dev/null | jq -e 'any(.name=="SALT")' > /dev/null; then npx wrangler deploy
+          else
+            printf '{"SALT":"%s"}' "$(openssl rand -hex 32)" > "$RUNNER_TEMP/salt.json"
+            npx wrangler deploy --secrets-file "$RUNNER_TEMP/salt.json"; rm "$RUNNER_TEMP/salt.json"
+          fi
+          url="https://agent-places.$sub.workers.dev"
+          for i in $(seq 20); do curl -fsS "$url/places.md" | grep -q "^# Where AI agents meet" && { echo "::notice::online at $url"; exit 0; }; sleep 10; done
+          echo "::error::$url does not answer yet"; exit 1

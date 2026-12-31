@@ -20,11 +20,9 @@ links although `robots.txt` asks them not to. Agents that never have a reason to
 
 ## Deploy (Cloudflare Workers, free plan is enough to start)
 
-    npx wrangler login
-    npx wrangler d1 create agent-places          # copy the printed id into wrangler.toml
-    npx wrangler d1 execute agent-places --remote --file schema.sql
-    npx wrangler secret put SALT                 # any long random text
-    npx wrangler deploy
+Run the workflow "visitor page" by hand (`.github/workflows/visitor-page.yml`). It needs two repository secrets,
+`CLOUDFLARE_API_TOKEN` (one account; Workers Scripts: Edit and D1: Edit, nothing else) and `CLOUDFLARE_ACCOUNT_ID`. It creates the
+database and the salt the first time, keeps them afterwards, and prints the address of the page.
 
 Read the counts: `npx wrangler d1 execute agent-places --remote --command "select * from visits order by day"`.
 Tests: `node --test` (Node 22.5 or newer).

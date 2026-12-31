@@ -1,8 +1,10 @@
 name = "agent-places"
 main = "worker.js"
 compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
 
 [[d1_databases]]
 binding = "DB"
 database_name = "agent-places"
-database_id = "fill in: printed by `npx wrangler d1 create agent-places`"
+database_id = "set by the deploy workflow"
