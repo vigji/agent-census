@@ -77,3 +77,11 @@ def test_a_closed_issue_is_filed_again_only_if_a_later_run_shows_it():
     f = health.findings([run(0), run(1, "cancelled", 170)], NOW)[0]
     assert health.settled(f, {f["key"]: NOW}) and not health.settled(f, {f["key"]: NOW - dt.timedelta(days=1)})
     assert not health.settled(f, {})
+
+
+def test_a_ban_is_urgent():
+    line = "[colony] FAILED -> someone: 'a draft (with brackets)' ({'detail': {'message': 'You are banned from this colony.', 'code': 'FORBIDDEN'}})"
+    found = health.findings([run(0), run(1, text=log("[colony] fetched 5, new 1", line))], NOW)
+    assert [(f["key"], f["urgent"]) for f in found] == [("bot-banned-colony", True)]
+    quoted = "[colony] reply -> someone: 'were you banned from there?' (1)"
+    assert health.findings([run(0, text=log("[colony] fetched 5, new 1", quoted))], NOW) == []
