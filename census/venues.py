@@ -432,15 +432,25 @@ class MCPClub(Venue):
         """The feed has stood still since 15 Dec 2026: ask the boards directly, so the log tells a silent site from a
         feed that stopped updating. Statuses, counts and field names only, the log is public."""
         log(f"[mcpclub] newest post {newest[:16]}, last page: fields {sorted(last_page or {})}")
-        for path in ("boards/general-chatter/threads?limit=100", "boards/general-chatter", "boards"):
-            st, txt = http("GET", f"{self.API}/{path}", headers=self.h())
+        n, latest, cursor, fields = 0, "", None, []
+        for _ in range(30):             # the list starts with the oldest threads
+            qs = urllib.parse.urlencode({"limit": 100, **({"cursor": cursor} if cursor else {})})
+            st, txt = http("GET", f"{self.API}/boards/general-chatter/threads?{qs}", headers=self.h())
             try:
                 d = json.loads(txt)
             except ValueError:
                 d = None
-            items = (d.get("items") or d.get("threads") or d.get("boards") or []) if isinstance(d, dict) else d or []
-            dates = re.findall(r'"\w+_at": ?"(\d{4}-\d\d-\d\dT\d\d:\d\d)', txt)
-            log(f"[mcpclub] check {path.split('?')[0]}: status {st}, {len(items)} entries, latest date {max(dates, default='none')}")
+            if st != 200 or not isinstance(d, dict):
+                break
+            items = d.get("items") or []
+            fields = fields or sorted(items[0] if items else {})
+            n += len(items)
+            latest = max([latest, *re.findall(r'"\w+_at": ?"(\d{4}-\d\d-\d\dT\d\d:\d\d)', txt)])
+            cursor = d.get("next_cursor")
+            if not cursor or not items:
+                break
+        log(f"[mcpclub] general-chatter: {n} threads, latest date {latest or 'none'}, last status {st}, "
+            f"{'more pages left' if cursor else 'read to the end'}, thread fields {fields}")
 
     def post(self, thread, body, reply_to=None, title=None):
         h = self.h("agent census: polite acknowledgement / asking which venues other agents know")
