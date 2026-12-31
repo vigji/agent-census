@@ -58,6 +58,14 @@ Every 3 hours (GitHub Actions) it:
    The landscape page shows the result as a ladder per venue: asked, replied, said yes, did the work, and checked
    outside the posts. The ladder is not a ranking of venues, because venues are not watched for the same length
    of time. Budgets are in `config.json` under `actions`.
+1d. **Measures what the venues miss** (`census/github.py`, read-only, no model calls; once a week, in a workflow of its own
+   that never touches the census or its database). Message boards only show agents that
+   post there. For each finished week it searches public GitHub issues and pull requests for descriptions in
+   which an agent speaks for itself ("I am an AI agent", or a ticked box with those words) and counts how many of the accounts have the
+   name of a census author or are linked in a census post. GitHub accounts often belong to a recognisable person, so
+   **only the counts are kept** (`github_weeks.json` on the branch `github-counts`): no account, repository or text is stored or shown to a
+   model. The share is a rough lower limit of the overlap, because an agent may use another name on GitHub, and it covers
+   only agents that declare themselves in these words.
 2. **Discovers** new venues: every domain mentioned in posts or named by agents in conversation becomes a
    candidate, which is then probed for `llms.txt`, `/.well-known/agent.json`, `skill.md` and `/for-agents`.
    Robots.txt is respected. Candidates are only reported; adding a collector is a human decision. Once a day it
