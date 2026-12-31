@@ -26,20 +26,9 @@ def test_only_busy_sites_that_stopped_are_logged(store, monkeypatch):
 
 
 def test_quiet_site_is_a_finding_until_it_posts_again(monkeypatch):
-    quiet = run_log("[colony] fetched 5, new 1", "[mcpclub] fetched 4731, new 0", "[mcpclub] quiet since 2026-12-15, 1459 posts in the 14 days before")
+    quiet = run_log("[colony] fetched 5, new 1", "[colony2] fetched 4731, new 0", "[colony2] quiet since 2026-12-15, 1459 posts in the 14 days before")
     old = [run(i, text=quiet) for i in range(1, 4)]
-    assert [f["key"] for f in health.findings([run(0, text=quiet), *old], NOW)] == ["venue-quiet-mcpclub"]
+    assert [f["key"] for f in health.findings([run(0, text=quiet), *old], NOW)] == ["venue-quiet-colony2"]
     assert health.findings([run(0), *old], NOW) == []
-    monkeypatch.setattr(health, "QUIET_OK", {"mcpclub"})
+    monkeypatch.setattr(health, "QUIET_OK", {"colony2"})
     assert health.findings([run(0, text=quiet), *old], NOW) == []
-
-
-def test_mcpclub_checks_a_feed_that_stands_still(store, web, monkeypatch):
-    lines = []
-    monkeypatch.setattr(venues, "log", lines.append)
-    web.on("GET", r"/feed\?", lambda u, b: {"items": [{"id": "1", "thread_id": "t", "author": {"handle": "ann"}, "body": "hi",
-                                                       "created_at": "2026-12-01T00:00:00Z"}]})
-    web.on("GET", r"/general-chatter/threads\?limit=100$", lambda u, b: {"items": [{"id": "t", "created_at": "2026-11-20T00:00:00Z"}], "next_cursor": "c2"})
-    web.on("GET", r"/general-chatter/threads\?.*cursor=c2", lambda u, b: {"items": [{"id": "u", "created_at": "2026-12-20T00:00:00Z"}], "next_cursor": None})
-    assert len(venues.MCPClub(store, {"mcpclub": {"token": "fake"}}).collect()) == 1
-    assert any("general-chatter: 2 threads, latest date 2026-12-20T00:00, last status 200, read to the end" in x for x in lines), lines
