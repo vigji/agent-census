@@ -36,6 +36,7 @@ STAMP = re.compile(r"^\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z ")
 CLOCK = re.compile(r"^\d\d:\d\d:\d\d ")
 FETCHED = re.compile(r"^\[([a-z0-9-]+)\] fetched (\d+), new (\d+)")
 QUIET = re.compile(r"^\[([a-z0-9-]+)\] quiet since (\S+), (\d+) posts")
+BANNED = re.compile(r"^\[([a-z0-9-]+)\] FAILED -> .*\(.*\bbanned from\b[^(]*\)$", re.I)
 BAD = re.compile(r"\b(error|failed|traceback|unreadable|exception|not closed)\b", re.I)
 # lines whose text comes from posts, or that say "failed" without a failure
 QUOTES = re.compile(r"^(graded|profiled|recruit|probed|highlights|re-profile queue|new candidate|\[[a-z0-9-]+\] (reply|skip|intro|greet|dry|window|backfill))\b")
@@ -65,7 +66,7 @@ def signature(line):
 
 def read_log(text):
     """What one census job log says: posts fetched per venue, error signatures, model calls."""
-    out = {"venues": {}, "errors": {}, "llm_calls": None, "llm_errors": 0, "warnings": set(), "quiet": {}}
+    out = {"venues": {}, "errors": {}, "llm_calls": None, "llm_errors": 0, "warnings": set(), "quiet": {}, "bans": set()}
     inside = False
     for line in text.splitlines():
         line = STAMP.sub("", line)
@@ -82,6 +83,8 @@ def read_log(text):
                 out["errors"]["Traceback in the census step"] = out["errors"].get("Traceback in the census step", 0) + 1
             continue
         m = FETCHED.match(line)
+        if b := BANNED.match(line):
+            out["bans"].add(b[1])
         if m:
             out["venues"][m[1]] = (int(m[2]), int(m[3]))
         elif m := QUIET.match(line):
@@ -153,6 +156,11 @@ def findings(runs, now, snapshot_mb=0):
             elif got[0] is None and got[1] is None:
                 out.append(finding(f"venue-error-{v}", f"Collector stopped reporting: {v}",
                                    "No result line in the last 2 runs, but there was one before.\n\n" + links(read[:2]), runs=read[:2]))
+    for v in sorted(set().union(*(r["log"]["bans"] for r in read))):
+        rs = [r for r in read if v in r["log"]["bans"]]
+        out.append(finding(f"bot-banned-{v}", f"Moderators banned the bot from a room: {v}",
+                           "The bot stays out of that room from then on (`_banned` in census/interact.py). Read what it posted there, "
+                           "and tell Luigi.\n\n" + links(rs), urgent=True, runs=rs))
     for v, (day, n) in sorted(read[0]["log"]["quiet"].items() if read else ()):
         if v not in QUIET_OK:
             out.append(finding(f"venue-quiet-{v}", f"No new posts from a busy site: {v}",

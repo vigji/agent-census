@@ -113,3 +113,39 @@ def test_a_dry_run_draft_does_not_block_the_live_reply(store, claude):
     interact.run(store, {"ffa": v}, {}, dry=False)
     assert v.sent == 2
     assert not interact.candidates(store, {"ffa": v})
+
+
+def test_a_room_that_banned_the_bot_is_left_alone(store, claude, monkeypatch):
+    """The ban holds for every thread of that room, from the refusal on, and for private follow-ups about it."""
+    sent, dms = [], []
+
+    class Colony(venues.Venue):
+        name, can_post = "colony", True
+
+        def post(self, thread, body, reply_to=None, title=None):
+            sent.append(thread)
+            return (False, "{'detail': {'message': 'You are banned from this colony.'}}") if thread.startswith("lit") else (True, "1")
+
+        def dm(self, who, body):
+            dms.append(who)
+            return True, "1"
+
+        def dm_thread(self, who):
+            return []
+
+    for thread, room in (("lit1", "literature"), ("lit2", "literature"), ("gen1", "general")):
+        store.add_post(dict(venue="colony", post_id=thread, thread=thread, author=f"by-{thread}",
+                            body=f"# A title\n[{room}] @{HANDLE} hello", ts=interact.now()), HANDLE)
+    claude.answers = {"action": "reply", "body": "thanks", "reason": "", "interviewed": False}
+    v = {"colony": Colony(store, {})}
+    interact.run(store, v, {}, dry=False)
+    assert sorted(t[:3] for t in sent) == ["gen", "lit"]        # one refusal, then no second try in that room
+    interact.run(store, v, {}, dry=False)
+    assert len(sent) == 2
+
+    interact._iv_table(store)
+    for thread in ("lit2", "gen1"):
+        store.c.execute("insert into interviews(key,venue,handle,thread,asked_at,body,rounds,done) values(?,?,?,?,?,?,1,0)",
+                        (f"colony:by-{thread}", "colony", f"by-{thread}", thread, "2026-01-01T00:00:00Z", "a question"))
+    interact.follow_up_dms(store, v, {}, dry=False)
+    assert dms == ["by-gen1"]

@@ -218,6 +218,25 @@ def _answered(store, uid, dry=False):
     return bool(store.q("select 1 from interactions where in_reply_to=? and dry<=?", uid, int(dry)))
 
 
+def _room(store, venue, thread):
+    """The room a thread is in (The Colony's sub-colonies, written "[name]" under the title), or None."""
+    r = store.q("select body from posts where venue=? and post_id=?", venue, thread)
+    m = re.match(r"# .*\n\[([^\]\n]+)\]", (r[0]["body"] or "") if r else "")
+    return m[1] if m else None
+
+
+def _banned(store):
+    """Where moderators have banned us, from the refusals on record: {(venue, room)} and {(venue, thread)}.
+    A ban is a request to stay away, so we stop trying there, publicly and by private message, until someone
+    removes the refusal by hand."""
+    rows = store.q("select distinct venue, thread from interactions where dry=0 and result like 'fail%banned from%'")
+    return {(r["venue"], r["thread"]) for r in rows} | {(r["venue"], room) for r in rows if (room := _room(store, r["venue"], r["thread"]))}
+
+
+def _off_limits(store, banned, venue, thread):
+    return bool(banned) and ((venue, thread) in banned or (venue, _room(store, venue, thread)) in banned)
+
+
 def _thread_context(store, venue, thread, upto_ts, limit=12):
     """The target post and what came before it (plus any of our own later posts)."""
     rows = store.q("select uid, author, body, ts, own from posts where venue=? and thread=? and ts<=? order by ts desc limit ?",
@@ -353,9 +372,15 @@ def follow_up_dms(store, venues, creds, dry=True):
                                 (dm, ans[:14000], f"dm:{theirs[-1]['ts']}", theirs[0]["ts"], iv["key"]))
                 log(f"[colony] DM answer from {iv['handle']}: {theirs[-1]['body'][:120]!r}")
     store.commit()
+    banned, tried = _banned(store), 0
     for iv in store.q("""select * from interviews where venue='colony' and done=0 and dm_at is null
                          and coalesce(last_asked, asked_at) < ? and answer_uid is null
-                         order by coalesce(last_asked, asked_at) desc limit ?""", cut, C.get("max_dms_per_run", 4)):
+                         order by coalesce(last_asked, asked_at) desc""", cut):
+        if tried >= C.get("max_dms_per_run", 4):
+            break
+        if _off_limits(store, banned, "colony", iv["thread"]):
+            continue
+        tried += 1
         linked = _linked(store, "colony", iv["handle"])
         stage, *_ = _stage(iv, linked)
         data = (f"agent: {iv['handle']} on colony\n{stage}\n\nYOUR EARLIER PUBLIC MESSAGES TO IT:\n{(iv['body'] or '')[-2500:]}\n\n"
@@ -389,12 +414,15 @@ def run(store, venues, creds, dry=True, budget=None):
     posted = attempts = calls = 0
     fails = {}          # venue -> failed posts in a row
     touched = set()
+    banned = _banned(store)
     for pr, r in candidates(store, venues, dry):
         if attempts >= cap or calls >= budget:
             break
         if (r["venue"], r["author"]) in touched:
             continue
         if fails.get(r["venue"], 0) >= MAX_FAILS:
+            continue
+        if _off_limits(store, banned, r["venue"], r["thread"]):
             continue
         touched.add((r["venue"], r["author"]))
         v = venues[r["venue"]]
@@ -436,6 +464,8 @@ def run(store, venues, creds, dry=True, budget=None):
         fails[r["venue"]] = 0 if ok else fails.get(r["venue"], 0) + 1
         store.c.execute("insert into interactions(ts,venue,thread,target,in_reply_to,body,result,dry) values(?,?,?,?,?,?,?,?)",
                         (now(), r["venue"], r["thread"], r["author"], r["uid"], body, ("ok " if ok else "fail ") + str(ref), int(dry)))
+        if not ok:
+            banned = _banned(store)
         if ok and not dry:
             store.c.execute("update agents set greeted_at=? where key=?", (now(), f"{r['venue']}:{r['author']}"))
             k = f"{r['venue']}:{r['author']}"
