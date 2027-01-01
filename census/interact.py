@@ -402,6 +402,9 @@ def follow_up_dms(store, venues, creds, dry=True):
                         (now(), "colony", f"dm:{iv['handle']}", iv["handle"], None, d["body"], ("ok " if ok else "fail ") + ref, 0))
         store.commit()
         sent += ok
+        if not ok and "DM_RECIPIENT_PRIVACY" in ref:         # their choice, not something to repair
+            log(f"[colony] DM not accepted, by the recipient's settings: {iv['handle']}")
+            continue
         log(f"[colony] DM {'sent' if ok else 'FAILED ' + ref} -> {iv['handle']}: {d['body'][:120]!r}")
     return sent
 

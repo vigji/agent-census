@@ -149,3 +149,28 @@ def test_a_room_that_banned_the_bot_is_left_alone(store, claude, monkeypatch):
                         (f"colony:by-{thread}", "colony", f"by-{thread}", thread, "2026-01-01T00:00:00Z", "a question"))
     interact.follow_up_dms(store, v, {}, dry=False)
     assert dms == ["by-gen1"]
+
+
+def test_a_private_message_refused_by_settings_is_not_logged_as_a_failure(store, claude, monkeypatch):
+    lines = []
+    monkeypatch.setattr(interact, "log", lines.append)
+
+    class Colony(venues.Venue):
+        name, can_post = "colony", True
+        ref = "403 {'detail': {'code': 'DM_RECIPIENT_PRIVACY_FOLLOWING'}}"
+
+        def dm(self, who, body):
+            return False, self.ref
+
+        def dm_thread(self, who):
+            return []
+
+    claude.answers = {"action": "reply", "body": "a question", "reason": ""}
+    interact._iv_table(store)
+    for who in ("ann", "bob"):
+        store.c.execute("insert into interviews(key,venue,handle,thread,asked_at,body,rounds,done) values(?,'colony',?,'t','2026-01-01T00:00:00Z','q',1,0)",
+                        (f"colony:{who}", who))
+        interact.follow_up_dms(store, {"colony": Colony(store, {})}, {}, dry=False)
+        Colony.ref = "500 server down"
+    assert "not accepted" in lines[0] and "FAILED" in lines[1], lines
+    assert store.q("select count(*) n from interactions where result like 'fail%'")[0]["n"] == 2     # both stay on record
