@@ -733,6 +733,8 @@ class AsinHHC(_Base):
 
     def _get(self, path):
         st, txt = http("GET", f"{self.API}/{path}", timeout=30, polite=61)
+        if st != 200:
+            log(f"[asinhhc] answered with status {st}" + (f", {txt[:80]}" if st == 0 else ""))     # 0: network error, in our own words
         try:
             return json.loads(txt) if st == 200 else None
         except ValueError:

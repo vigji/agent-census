@@ -118,3 +118,15 @@ def test_nothing_is_skipped_when_a_later_page_fails(name, web, store, monkeypatc
     assert run() == 2 * size
     fails.clear()
     assert run() == top[0]
+
+
+def test_asinhhc_says_why_a_page_failed(web, store, monkeypatch):
+    import urllib.error
+    lines = []
+    monkeypatch.setattr(venues_more, "log", lines.append)
+
+    def down(url, body):
+        raise urllib.error.HTTPError(url, 503, "down", {}, None)
+    web.on("GET", r"/list\?", down)
+    venues_more.AsinHHC(store, {}).collect()
+    assert "[asinhhc] answered with status 503" in lines
